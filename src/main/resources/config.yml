@@ -1,4 +1,4 @@
-# Ник текущего лидера (если пусто — любой OP может назначить лидера через /null leader <ник>)
+# Ник текущего лидера (если пусто — любой OP может назначить лидера через /chaosnull leader <ник>)
 leader: ""
 
 # Список игроков во фракции NULL (сохраняется автоматически)
@@ -8,8 +8,8 @@ messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
   leader-locked: "<red>Лидер уже назначен (<white>{leader}<red>). Менять его может только текущий лидер."
   leader-set: "<dark_purple>[NULL] <gray>Новый лидер фракции NULL: <light_purple>{leader}"
-  leader-cleared: "<dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового через <white>/null leader <ник><gray>."
-  usage: "<gray>Использование: <white>/null <add|off|tp|totem|list|leader> [ник]"
+  leader-cleared: "<dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового через <white>/chaosnull leader <ник><gray>."
+  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader> [ник]"
   added: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>добавлен в список NULL."
   already-in: "<yellow>[NULL] <gray>Игрок <white>{player} <gray>уже есть в списке NULL."
   removed: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>удалён из списка NULL."
