@@ -45,7 +45,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         saveDefaultConfig();
         loadData();
 
-        var cmd = getCommand("null");
+        var cmd = getCommand("chaosnull");
         if (cmd != null) {
             cmd.setExecutor(this);
             cmd.setTabCompleter(this);
