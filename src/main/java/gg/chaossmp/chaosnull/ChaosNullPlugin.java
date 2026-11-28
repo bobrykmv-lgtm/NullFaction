@@ -1,0 +1,365 @@
+package gg.chaossmp.chaosnull;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityResurrectEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
+
+    private final MiniMessage mm = MiniMessage.miniMessage();
+    private final Set<String> nullMembers = new HashSet<>();
+    private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
+    private String leaderName = "";
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        loadData();
+
+        var cmd = getCommand("null");
+        if (cmd != null) {
+            cmd.setExecutor(this);
+            cmd.setTabCompleter(this);
+        }
+
+        Bukkit.getPluginManager().registerEvents(this, this);
+        getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
+                + ", участников: " + nullMembers.size());
+    }
+
+    @Override
+    public void onDisable() {
+        saveData();
+    }
+
+    private void loadData() {
+        reloadConfig();
+        String rawLeader = getConfig().getString("leader", "");
+        leaderName = rawLeader == null ? "" : rawLeader.trim();
+
+        nullMembers.clear();
+        for (String name : getConfig().getStringList("members")) {
+            if (name != null && !name.isBlank()) {
+                nullMembers.add(name.toLowerCase(Locale.ROOT));
+            }
+        }
+    }
+
+    private void saveData() {
+        getConfig().set("leader", leaderName);
+        List<String> sorted = new ArrayList<>(nullMembers);
+        Collections.sort(sorted);
+        getConfig().set("members", sorted);
+        saveConfig();
+    }
+
+    private boolean hasLeader() {
+        return leaderName != null && !leaderName.isBlank();
+    }
+
+    private boolean isLeader(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+        return hasLeader() && player.getName().equalsIgnoreCase(leaderName);
+    }
+
+    private boolean canUseGeneralCommands(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+        return player.isOp() || isLeader(player);
+    }
+
+    private boolean canManageLeader(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            return true;
+        }
+        if (!hasLeader()) {
+            return player.isOp();
+        }
+        return player.getName().equalsIgnoreCase(leaderName);
+    }
+
+    private void sendMsg(CommandSender sender, String key, String... replacements) {
+        String raw = getConfig().getString("messages." + key, "");
+        if (raw == null || raw.isEmpty()) return;
+
+        String displayLeader = hasLeader() ? leaderName : "не назначен";
+        raw = raw.replace("{leader}", displayLeader);
+        for (int i = 0; i + 1 < replacements.length; i += 2) {
+            raw = raw.replace(replacements[i], replacements[i + 1]);
+        }
+        sender.sendMessage(mm.deserialize(raw));
+    }
+
+    private ItemStack createNullTotem() {
+        ItemStack totem = new ItemStack(Material.TOTEM_OF_UNDYING, 1);
+        ItemMeta meta = totem.getItemMeta();
+        if (meta != null) {
+            meta.displayName(Component.text("Totem of NULL", NamedTextColor.DARK_PURPLE)
+                    .decoration(TextDecoration.ITALIC, false)
+                    .decoration(TextDecoration.BOLD, true));
+
+            meta.lore(List.of(
+                    Component.text("Символ связи фракции NULL", NamedTextColor.GRAY)
+                            .decoration(TextDecoration.ITALIC, false),
+                    Component.text("Если собьют — все в списке NULL умрут", NamedTextColor.RED)
+                            .decoration(TextDecoration.ITALIC, false)
+            ));
+
+            meta.addEnchant(Enchantment.VANISHING_CURSE, 1, true);
+            meta.getPersistentDataContainer().set(nullTotemKey, PersistentDataType.BYTE, (byte) 1);
+            totem.setItemMeta(meta);
+        }
+        return totem;
+    }
+
+    private boolean isNullTotem(ItemStack item) {
+        if (item == null || item.getType() != Material.TOTEM_OF_UNDYING) {
+            return false;
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return false;
+        }
+        return meta.getPersistentDataContainer().has(nullTotemKey, PersistentDataType.BYTE);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityResurrect(EntityResurrectEvent event) {
+        if (!(event.getEntity() instanceof Player player)) {
+            return;
+        }
+
+        if (!hasLeader() || !player.getName().equalsIgnoreCase(leaderName)) {
+            return;
+        }
+
+        EquipmentSlot hand = event.getHand();
+        ItemStack usedItem = null;
+        if (hand == EquipmentSlot.HAND) {
+            usedItem = player.getInventory().getItemInMainHand();
+        } else if (hand == EquipmentSlot.OFF_HAND) {
+            usedItem = player.getInventory().getItemInOffHand();
+        }
+
+        if (!isNullTotem(usedItem)) {
+            return;
+        }
+
+        int killedCount = 0;
+        for (String memberLower : nullMembers) {
+            Player member = Bukkit.getPlayerExact(memberLower);
+            if (member != null && member.isOnline() && !member.isDead()
+                    && !member.getUniqueId().equals(player.getUniqueId())) {
+                sendMsg(member, "totem-triggered-victim", "{leader}", player.getName());
+                member.setHealth(0.0);
+                killedCount++;
+            }
+        }
+
+        sendMsg(player, "totem-triggered-leader", "{count}", String.valueOf(killedCount));
+    }
+
+    @Override
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
+                             @NotNull String label, @NotNull String[] args) {
+        if (!canUseGeneralCommands(sender)) {
+            sendMsg(sender, "no-permission");
+            return true;
+        }
+
+        if (args.length == 0) {
+            sendMsg(sender, "usage");
+            return true;
+        }
+
+        String sub = args[0].toLowerCase(Locale.ROOT);
+
+        if (sub.equals("leader")) {
+            if (!canManageLeader(sender)) {
+                sendMsg(sender, "leader-locked");
+                return true;
+            }
+            if (args.length < 2) {
+                sendMsg(sender, "usage");
+                return true;
+            }
+
+            String newLeader = args[1].trim();
+            if (newLeader.equalsIgnoreCase("clear") || newLeader.equalsIgnoreCase("none")) {
+                leaderName = "";
+                saveData();
+                sendMsg(sender, "leader-cleared");
+                return true;
+            }
+
+            leaderName = newLeader;
+            saveData();
+            sendMsg(sender, "leader-set", "{leader}", leaderName);
+            return true;
+        }
+
+        switch (sub) {
+            case "add" -> {
+                if (args.length < 2) {
+                    sendMsg(sender, "usage");
+                    return true;
+                }
+                String targetName = args[1];
+                String lower = targetName.toLowerCase(Locale.ROOT);
+                if (!nullMembers.add(lower)) {
+                    sendMsg(sender, "already-in", "{player}", targetName);
+                    return true;
+                }
+                saveData();
+                sendMsg(sender, "added", "{player}", targetName);
+            }
+
+            case "off" -> {
+                if (args.length < 2) {
+                    sendMsg(sender, "usage");
+                    return true;
+                }
+                String targetName = args[1];
+                String lower = targetName.toLowerCase(Locale.ROOT);
+                if (!nullMembers.remove(lower)) {
+                    sendMsg(sender, "not-in", "{player}", targetName);
+                    return true;
+                }
+                saveData();
+                sendMsg(sender, "removed", "{player}", targetName);
+            }
+
+            case "tp" -> {
+                String targetName = args.length >= 2 ? args[1] : sender.getName();
+                Player anchor = Bukkit.getPlayerExact(targetName);
+                if (anchor == null || !anchor.isOnline()) {
+                    sendMsg(sender, "tp-target-offline", "{target}", targetName);
+                    return true;
+                }
+
+                Location dest = anchor.getLocation();
+                int count = 0;
+
+                for (String memberLower : nullMembers) {
+                    Player member = Bukkit.getPlayerExact(memberLower);
+                    if (member != null && member.isOnline() && !member.getUniqueId().equals(anchor.getUniqueId())) {
+                        member.teleport(dest);
+                        sendMsg(member, "tp-summoned", "{target}", anchor.getName());
+                        count++;
+                    }
+                }
+
+                sendMsg(sender, "tp-success",
+                        "{target}", anchor.getName(),
+                        "{count}", String.valueOf(count));
+            }
+
+            case "totem" -> {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage("Эту команду может выполнить только игрок.");
+                    return true;
+                }
+
+                ItemStack totem = createNullTotem();
+                var overflow = player.getInventory().addItem(totem);
+                if (!overflow.isEmpty()) {
+                    overflow.values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
+                }
+                sendMsg(player, "totem-given");
+            }
+
+            case "list" -> {
+                if (nullMembers.isEmpty()) {
+                    sendMsg(sender, "list-empty");
+                    return true;
+                }
+                String joined = nullMembers.stream()
+                        .sorted()
+                        .map(name -> {
+                            Player p = Bukkit.getPlayerExact(name);
+                            return (p != null && p.isOnline()) ? "<green>" + p.getName() + "<white>" : "<gray>" + name + "<white>";
+                        })
+                        .collect(Collectors.joining(", "));
+                sendMsg(sender, "list-header",
+                        "{count}", String.valueOf(nullMembers.size()),
+                        "{members}", joined);
+            }
+
+            default -> sendMsg(sender, "usage");
+        }
+
+        return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String alias, @NotNull String[] args) {
+        if (!canUseGeneralCommands(sender)) {
+            return Collections.emptyList();
+        }
+
+        if (args.length == 1) {
+            String prefix = args[0].toLowerCase(Locale.ROOT);
+            List<String> subs = new ArrayList<>(List.of("add", "off", "tp", "totem", "list"));
+            if (canManageLeader(sender)) {
+                subs.add("leader");
+            }
+            return subs.stream()
+                    .filter(s -> s.startsWith(prefix))
+                    .toList();
+        }
+
+        if (args.length == 2) {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+
+            if (sub.equals("add") || sub.equals("tp") || (sub.equals("leader") && canManageLeader(sender))) {
+                return Bukkit.getOnlinePlayers().stream()
+                        .map(Player::getName)
+                        .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                        .toList();
+            }
+
+            if (sub.equals("off")) {
+                return nullMembers.stream()
+                        .filter(name -> name.startsWith(prefix))
+                        .sorted()
+                        .toList();
+            }
+        }
+
+        return Collections.emptyList();
+    }
+}
