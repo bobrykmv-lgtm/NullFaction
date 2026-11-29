@@ -4,12 +4,16 @@ leader: ""
 # Список игроков во фракции NULL (сохраняется автоматически)
 members: []
 
+# Сохранённый стартовый шалкер для участников NULL (заполняется через /chaosnull shulker add + safe)
+starter-shulker: null
+
 messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
+  leader-only: "<red>Эту команду может использовать только лидер NULL (<white>{leader}<red>)."
   leader-locked: "<red>Лидер уже назначен (<white>{leader}<red>). Менять его может только текущий лидер."
   leader-set: "<dark_purple>[NULL] <gray>Новый лидер фракции NULL: <light_purple>{leader}"
   leader-cleared: "<dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового через <white>/chaosnull leader <ник><gray>."
-  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader> [ник]"
+  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|shulker>"
   added: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>добавлен в список NULL."
   already-in: "<yellow>[NULL] <gray>Игрок <white>{player} <gray>уже есть в списке NULL."
   removed: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>удалён из списка NULL."
@@ -22,3 +26,10 @@ messages:
   totem-triggered-victim: "<dark_purple>[NULL] <red>Сбит Totem of NULL лидера <white>{leader}<red>... Проклятие забрало вас."
   list-empty: "<gray>[NULL] Список участников пуст."
   list-header: "<dark_purple>[NULL] <gray>Участники ({count}): <white>{members}"
+  shulker-usage: "<gray>Использование: <white>/chaosnull shulker <add|safe|clear>"
+  shulker-hold-required: "<red>[NULL] <gray>Возьмите шалкер в главную руку."
+  shulker-staged: "<dark_purple>[NULL] <gray>Шалкер считан! Введите <white>/chaosnull shulker safe<gray>, чтобы сохранить его."
+  shulker-nothing-to-save: "<red>[NULL] <gray>Сначала возьмите шалкер в руку и введите <white>/chaosnull shulker add<gray>."
+  shulker-saved: "<dark_purple>[NULL] <green>Стартовый шалкер NULL сохранён! Он будет выдаваться пустым участникам при входе."
+  shulker-cleared: "<dark_purple>[NULL] <gray>Стартовый шалкер NULL удалён и отключён."
+  shulker-given-on-join: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер фракции NULL."
