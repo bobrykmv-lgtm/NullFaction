@@ -13,6 +13,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -32,6 +33,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,10 +44,15 @@ import java.util.stream.Collectors;
 
 public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
 
+    private static final String DEFAULT_STAGED_KEY = "__default__";
+
     private final MiniMessage mm = MiniMessage.miniMessage();
     private final Set<String> nullMembers = new HashSet<>();
+    private final Set<String> definedGroups = new LinkedHashSet<>();
+    private final Map<String, ItemStack> groupShulkers = new LinkedHashMap<>();
+    private final Map<String, String> userGroups = new HashMap<>();
     private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
-    private final Map<UUID, ItemStack> stagedShulkers = new HashMap<>();
+    private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
@@ -63,7 +71,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Bukkit.getPluginManager().registerEvents(this, this);
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
                 + ", участников: " + nullMembers.size()
-                + ", стартовый шалкер: " + (savedStarterShulker != null ? "настроен" : "нет"));
+                + ", групп: " + definedGroups.size());
     }
 
     @Override
@@ -90,15 +98,67 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         } else {
             savedStarterShulker = null;
         }
+
+        definedGroups.clear();
+        groupShulkers.clear();
+        ConfigurationSection groupsSection = getConfig().getConfigurationSection("groups");
+        if (groupsSection != null) {
+            for (String rawGroup : groupsSection.getKeys(false)) {
+                String groupKey = normalizeGroupName(rawGroup);
+                if (groupKey.isEmpty()) continue;
+                definedGroups.add(groupKey);
+                ItemStack groupItem = groupsSection.getItemStack(rawGroup + ".shulker");
+                if (groupItem != null && isShulkerBox(groupItem)) {
+                    ItemStack copy = groupItem.clone();
+                    copy.setAmount(1);
+                    groupShulkers.put(groupKey, copy);
+                }
+            }
+        }
+
+        userGroups.clear();
+        ConfigurationSection userGroupsSection = getConfig().getConfigurationSection("user-groups");
+        if (userGroupsSection != null) {
+            for (String rawUser : userGroupsSection.getKeys(false)) {
+                String assignedGroup = normalizeGroupName(userGroupsSection.getString(rawUser, ""));
+                if (!assignedGroup.isEmpty() && definedGroups.contains(assignedGroup)) {
+                    userGroups.put(rawUser.toLowerCase(Locale.ROOT), assignedGroup);
+                }
+            }
+        }
     }
 
     private void saveData() {
         getConfig().set("leader", leaderName);
-        List<String> sorted = new ArrayList<>(nullMembers);
-        Collections.sort(sorted);
-        getConfig().set("members", sorted);
+
+        List<String> sortedMembers = new ArrayList<>(nullMembers);
+        Collections.sort(sortedMembers);
+        getConfig().set("members", sortedMembers);
+
         getConfig().set("starter-shulker", savedStarterShulker != null ? savedStarterShulker.clone() : null);
+
+        getConfig().set("groups", null);
+        for (String group : definedGroups) {
+            getConfig().set("groups." + group + ".created", true);
+            ItemStack shulker = groupShulkers.get(group);
+            if (shulker != null) {
+                getConfig().set("groups." + group + ".shulker", shulker.clone());
+            }
+        }
+
+        getConfig().set("user-groups", null);
+        for (Map.Entry<String, String> entry : userGroups.entrySet()) {
+            if (definedGroups.contains(entry.getValue())) {
+                getConfig().set("user-groups." + entry.getKey(), entry.getValue());
+            }
+        }
+
         saveConfig();
+    }
+
+    private String normalizeGroupName(String raw) {
+        if (raw == null) return "";
+        return raw.trim().toLowerCase(Locale.ROOT).replace('.', '_');
     }
 
     private boolean hasLeader() {
@@ -204,10 +264,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
-        if (savedStarterShulker == null) {
-            return;
-        }
-
         Player player = event.getPlayer();
         String lower = player.getName().toLowerCase(Locale.ROOT);
         if (!nullMembers.contains(lower)) {
@@ -215,17 +271,34 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (!player.isOnline() || savedStarterShulker == null) {
+            if (!player.isOnline()) {
                 return;
             }
-            if (!nullMembers.contains(player.getName().toLowerCase(Locale.ROOT))) {
+            String currentLower = player.getName().toLowerCase(Locale.ROOT);
+            if (!nullMembers.contains(currentLower) || !isCompletelyEmpty(player)) {
                 return;
             }
-            if (isCompletelyEmpty(player)) {
-                ItemStack copy = savedStarterShulker.clone();
+
+            String assignedGroup = userGroups.get(currentLower);
+            ItemStack toGive = null;
+            String usedGroup = null;
+
+            if (assignedGroup != null && groupShulkers.containsKey(assignedGroup)) {
+                toGive = groupShulkers.get(assignedGroup);
+                usedGroup = assignedGroup;
+            } else if (savedStarterShulker != null) {
+                toGive = savedStarterShulker;
+            }
+
+            if (toGive != null) {
+                ItemStack copy = toGive.clone();
                 copy.setAmount(1);
                 player.getInventory().addItem(copy);
-                sendMsg(player, "shulker-given-on-join");
+                if (usedGroup != null) {
+                    sendMsg(player, "shulker-given-on-join-group", "{group}", usedGroup);
+                } else {
+                    sendMsg(player, "shulker-given-on-join");
+                }
             }
         }, 5L);
     }
@@ -288,11 +361,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Player leaderPlayer = (Player) sender;
 
             if (args.length < 2) {
-                sendMsg(sender, "shulker-usage");
+                sendMsg(leaderPlayer, "shulker-usage");
                 return true;
             }
 
             String action = args[1].toLowerCase(Locale.ROOT);
+            String targetGroup = args.length >= 3 ? normalizeGroupName(args[2]) : null;
+
+            if (targetGroup != null && !targetGroup.isEmpty() && !definedGroups.contains(targetGroup)) {
+                sendMsg(leaderPlayer, "group-not-found", "{group}", targetGroup);
+                return true;
+            }
+
+            String bufferKey = (targetGroup == null || targetGroup.isEmpty()) ? DEFAULT_STAGED_KEY : targetGroup;
+
             switch (action) {
                 case "add" -> {
                     ItemStack inHand = leaderPlayer.getInventory().getItemInMainHand();
@@ -302,25 +384,56 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     }
                     ItemStack copy = inHand.clone();
                     copy.setAmount(1);
-                    stagedShulkers.put(leaderPlayer.getUniqueId(), copy);
-                    sendMsg(leaderPlayer, "shulker-staged");
+                    stagedShulkers
+                            .computeIfAbsent(leaderPlayer.getUniqueId(), k -> new HashMap<>())
+                            .put(bufferKey, copy);
+
+                    if (DEFAULT_STAGED_KEY.equals(bufferKey)) {
+                        sendMsg(leaderPlayer, "shulker-staged");
+                    } else {
+                        sendMsg(leaderPlayer, "shulker-staged-group", "{group}", bufferKey);
+                    }
                 }
                 case "safe", "save" -> {
-                    ItemStack staged = stagedShulkers.remove(leaderPlayer.getUniqueId());
+                    Map<String, ItemStack> playerBuffer = stagedShulkers.get(leaderPlayer.getUniqueId());
+                    ItemStack staged = playerBuffer != null ? playerBuffer.remove(bufferKey) : null;
                     if (staged == null || !isShulkerBox(staged)) {
-                        sendMsg(leaderPlayer, "shulker-nothing-to-save");
+                        if (DEFAULT_STAGED_KEY.equals(bufferKey)) {
+                            sendMsg(leaderPlayer, "shulker-nothing-to-save");
+                        } else {
+                            sendMsg(leaderPlayer, "shulker-nothing-to-save-group", "{group}", bufferKey);
+                        }
                         return true;
                     }
-                    savedStarterShulker = staged.clone();
-                    savedStarterShulker.setAmount(1);
-                    saveData();
-                    sendMsg(leaderPlayer, "shulker-saved");
+
+                    ItemStack ready = staged.clone();
+                    ready.setAmount(1);
+
+                    if (DEFAULT_STAGED_KEY.equals(bufferKey)) {
+                        savedStarterShulker = ready;
+                        saveData();
+                        sendMsg(leaderPlayer, "shulker-saved");
+                    } else {
+                        groupShulkers.put(bufferKey, ready);
+                        saveData();
+                        sendMsg(leaderPlayer, "shulker-saved-group", "{group}", bufferKey);
+                    }
                 }
                 case "clear" -> {
-                    stagedShulkers.remove(leaderPlayer.getUniqueId());
-                    savedStarterShulker = null;
-                    saveData();
-                    sendMsg(leaderPlayer, "shulker-cleared");
+                    Map<String, ItemStack> playerBuffer = stagedShulkers.get(leaderPlayer.getUniqueId());
+                    if (playerBuffer != null) {
+                        playerBuffer.remove(bufferKey);
+                    }
+
+                    if (DEFAULT_STAGED_KEY.equals(bufferKey)) {
+                        savedStarterShulker = null;
+                        saveData();
+                        sendMsg(leaderPlayer, "shulker-cleared");
+                    } else {
+                        groupShulkers.remove(bufferKey);
+                        saveData();
+                        sendMsg(leaderPlayer, "shulker-cleared-group", "{group}", bufferKey);
+                    }
                 }
                 default -> sendMsg(leaderPlayer, "shulker-usage");
             }
@@ -357,6 +470,70 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         switch (sub) {
+            case "creategroup" -> {
+                if (args.length < 2) {
+                    sendMsg(sender, "group-create-usage");
+                    return true;
+                }
+                String groupName = normalizeGroupName(args[1]);
+                if (groupName.isEmpty()) {
+                    sendMsg(sender, "group-create-usage");
+                    return true;
+                }
+                if (!definedGroups.add(groupName)) {
+                    sendMsg(sender, "group-already-exists", "{group}", groupName);
+                    return true;
+                }
+                saveData();
+                sendMsg(sender, "group-created", "{group}", groupName);
+            }
+
+            case "deletegroup" -> {
+                if (args.length < 2) {
+                    sendMsg(sender, "group-delete-usage");
+                    return true;
+                }
+                String groupName = normalizeGroupName(args[1]);
+                if (!definedGroups.remove(groupName)) {
+                    sendMsg(sender, "group-not-found", "{group}", groupName);
+                    return true;
+                }
+                groupShulkers.remove(groupName);
+                userGroups.entrySet().removeIf(entry -> entry.getValue().equals(groupName));
+                saveData();
+                sendMsg(sender, "group-deleted", "{group}", groupName);
+            }
+
+            case "group" -> {
+                if (args.length < 3 || !args[1].equalsIgnoreCase("user")) {
+                    sendMsg(sender, "group-user-usage");
+                    return true;
+                }
+                String targetName = args[2].trim();
+                String targetLower = targetName.toLowerCase(Locale.ROOT);
+
+                if (args.length == 3) {
+                    String currentGroup = userGroups.getOrDefault(targetLower, "не назначена");
+                    sendMsg(sender, "group-user-info",
+                            "{player}", targetName,
+                            "{group}", currentGroup);
+                    return true;
+                }
+
+                String groupName = normalizeGroupName(args[3]);
+                if (!definedGroups.contains(groupName)) {
+                    sendMsg(sender, "group-not-found", "{group}", groupName);
+                    return true;
+                }
+
+                nullMembers.add(targetLower);
+                userGroups.put(targetLower, groupName);
+                saveData();
+                sendMsg(sender, "group-user-set",
+                        "{player}", targetName,
+                        "{group}", groupName);
+            }
+
             case "add" -> {
                 if (args.length < 2) {
                     sendMsg(sender, "usage");
@@ -383,6 +560,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     sendMsg(sender, "not-in", "{player}", targetName);
                     return true;
                 }
+                userGroups.remove(lower);
                 saveData();
                 sendMsg(sender, "removed", "{player}", targetName);
             }
@@ -435,7 +613,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         .sorted()
                         .map(name -> {
                             Player p = Bukkit.getPlayerExact(name);
-                            return (p != null && p.isOnline()) ? "<green>" + p.getName() + "<white>" : "<gray>" + name + "<white>";
+                            String groupTag = userGroups.containsKey(name) ? " <gray>[" + userGroups.get(name) + "]" : "";
+                            return ((p != null && p.isOnline()) ? "<green>" + p.getName() : "<gray>" + name)
+                                    + groupTag + "<white>";
                         })
                         .collect(Collectors.joining(", "));
                 sendMsg(sender, "list-header",
@@ -458,7 +638,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            List<String> subs = new ArrayList<>(List.of("add", "off", "tp", "totem", "list"));
+            List<String> subs = new ArrayList<>(List.of("add", "off", "tp", "totem", "list", "creategroup", "deletegroup", "group"));
             if (canManageLeader(sender)) {
                 subs.add("leader");
             }
@@ -480,6 +660,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         .toList();
             }
 
+            if (sub.equals("group")) {
+                return List.of("user").stream()
+                        .filter(s -> s.startsWith(prefix))
+                        .toList();
+            }
+
+            if (sub.equals("deletegroup")) {
+                return definedGroups.stream()
+                        .filter(g -> g.startsWith(prefix))
+                        .sorted()
+                        .toList();
+            }
+
             if (sub.equals("add") || sub.equals("tp") || (sub.equals("leader") && canManageLeader(sender))) {
                 return Bukkit.getOnlinePlayers().stream()
                         .map(Player::getName)
@@ -490,6 +683,41 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (sub.equals("off")) {
                 return nullMembers.stream()
                         .filter(name -> name.startsWith(prefix))
+                        .sorted()
+                        .toList();
+            }
+        }
+
+        if (args.length == 3) {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            String second = args[1].toLowerCase(Locale.ROOT);
+            String prefix = args[2].toLowerCase(Locale.ROOT);
+
+            if (sub.equals("shulker") && isStrictLeaderPlayer(sender)
+                    && (second.equals("add") || second.equals("safe") || second.equals("save") || second.equals("clear"))) {
+                return definedGroups.stream()
+                        .filter(g -> g.startsWith(prefix))
+                        .sorted()
+                        .toList();
+            }
+
+            if (sub.equals("group") && second.equals("user")) {
+                Set<String> candidates = new LinkedHashSet<>(nullMembers);
+                Bukkit.getOnlinePlayers().forEach(p -> candidates.add(p.getName()));
+                return candidates.stream()
+                        .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                        .toList();
+            }
+        }
+
+        if (args.length == 4) {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            String second = args[1].toLowerCase(Locale.ROOT);
+            String prefix = args[3].toLowerCase(Locale.ROOT);
+
+            if (sub.equals("group") && second.equals("user")) {
+                return definedGroups.stream()
+                        .filter(g -> g.startsWith(prefix))
                         .sorted()
                         .toList();
             }
