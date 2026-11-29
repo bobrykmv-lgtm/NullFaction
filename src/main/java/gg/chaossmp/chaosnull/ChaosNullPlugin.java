@@ -8,6 +8,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Tag;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -18,8 +19,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityResurrectEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -27,10 +30,13 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
@@ -38,7 +44,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final MiniMessage mm = MiniMessage.miniMessage();
     private final Set<String> nullMembers = new HashSet<>();
     private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
+    private final Map<UUID, ItemStack> stagedShulkers = new HashMap<>();
+
     private String leaderName = "";
+    private ItemStack savedStarterShulker = null;
 
     @Override
     public void onEnable() {
@@ -53,7 +62,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         Bukkit.getPluginManager().registerEvents(this, this);
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
-                + ", участников: " + nullMembers.size());
+                + ", участников: " + nullMembers.size()
+                + ", стартовый шалкер: " + (savedStarterShulker != null ? "настроен" : "нет"));
     }
 
     @Override
@@ -72,6 +82,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 nullMembers.add(name.toLowerCase(Locale.ROOT));
             }
         }
+
+        ItemStack loadedShulker = getConfig().getItemStack("starter-shulker");
+        if (loadedShulker != null && isShulkerBox(loadedShulker)) {
+            savedStarterShulker = loadedShulker.clone();
+            savedStarterShulker.setAmount(1);
+        } else {
+            savedStarterShulker = null;
+        }
     }
 
     private void saveData() {
@@ -79,6 +97,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         List<String> sorted = new ArrayList<>(nullMembers);
         Collections.sort(sorted);
         getConfig().set("members", sorted);
+        getConfig().set("starter-shulker", savedStarterShulker != null ? savedStarterShulker.clone() : null);
         saveConfig();
     }
 
@@ -91,6 +110,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return true;
         }
         return hasLeader() && player.getName().equalsIgnoreCase(leaderName);
+    }
+
+    private boolean isStrictLeaderPlayer(CommandSender sender) {
+        return sender instanceof Player player
+                && hasLeader()
+                && player.getName().equalsIgnoreCase(leaderName);
     }
 
     private boolean canUseGeneralCommands(CommandSender sender) {
@@ -108,6 +133,28 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return player.isOp();
         }
         return player.getName().equalsIgnoreCase(leaderName);
+    }
+
+    private boolean isShulkerBox(ItemStack item) {
+        return item != null
+                && item.getType() != Material.AIR
+                && Tag.SHULKER_BOXES.isTagged(item.getType());
+    }
+
+    private boolean isCompletelyEmpty(Player player) {
+        PlayerInventory inv = player.getInventory();
+        for (ItemStack item : inv.getContents()) {
+            if (item != null && item.getType() != Material.AIR && item.getAmount() > 0) {
+                return false;
+            }
+        }
+        for (ItemStack armor : inv.getArmorContents()) {
+            if (armor != null && armor.getType() != Material.AIR && armor.getAmount() > 0) {
+                return false;
+            }
+        }
+        ItemStack offHand = inv.getItemInOffHand();
+        return offHand == null || offHand.getType() == Material.AIR || offHand.getAmount() <= 0;
     }
 
     private void sendMsg(CommandSender sender, String key, String... replacements) {
@@ -155,6 +202,34 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return meta.getPersistentDataContainer().has(nullTotemKey, PersistentDataType.BYTE);
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        if (savedStarterShulker == null) {
+            return;
+        }
+
+        Player player = event.getPlayer();
+        String lower = player.getName().toLowerCase(Locale.ROOT);
+        if (!nullMembers.contains(lower)) {
+            return;
+        }
+
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline() || savedStarterShulker == null) {
+                return;
+            }
+            if (!nullMembers.contains(player.getName().toLowerCase(Locale.ROOT))) {
+                return;
+            }
+            if (isCompletelyEmpty(player)) {
+                ItemStack copy = savedStarterShulker.clone();
+                copy.setAmount(1);
+                player.getInventory().addItem(copy);
+                sendMsg(player, "shulker-given-on-join");
+            }
+        }, 5L);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityResurrect(EntityResurrectEvent event) {
         if (!(event.getEntity() instanceof Player player)) {
@@ -194,17 +269,68 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
-        if (!canUseGeneralCommands(sender)) {
-            sendMsg(sender, "no-permission");
-            return true;
-        }
-
         if (args.length == 0) {
-            sendMsg(sender, "usage");
+            if (!canUseGeneralCommands(sender)) {
+                sendMsg(sender, "no-permission");
+            } else {
+                sendMsg(sender, "usage");
+            }
             return true;
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
+
+        if (sub.equals("shulker")) {
+            if (!isStrictLeaderPlayer(sender)) {
+                sendMsg(sender, "leader-only");
+                return true;
+            }
+            Player leaderPlayer = (Player) sender;
+
+            if (args.length < 2) {
+                sendMsg(sender, "shulker-usage");
+                return true;
+            }
+
+            String action = args[1].toLowerCase(Locale.ROOT);
+            switch (action) {
+                case "add" -> {
+                    ItemStack inHand = leaderPlayer.getInventory().getItemInMainHand();
+                    if (!isShulkerBox(inHand)) {
+                        sendMsg(leaderPlayer, "shulker-hold-required");
+                        return true;
+                    }
+                    ItemStack copy = inHand.clone();
+                    copy.setAmount(1);
+                    stagedShulkers.put(leaderPlayer.getUniqueId(), copy);
+                    sendMsg(leaderPlayer, "shulker-staged");
+                }
+                case "safe", "save" -> {
+                    ItemStack staged = stagedShulkers.remove(leaderPlayer.getUniqueId());
+                    if (staged == null || !isShulkerBox(staged)) {
+                        sendMsg(leaderPlayer, "shulker-nothing-to-save");
+                        return true;
+                    }
+                    savedStarterShulker = staged.clone();
+                    savedStarterShulker.setAmount(1);
+                    saveData();
+                    sendMsg(leaderPlayer, "shulker-saved");
+                }
+                case "clear" -> {
+                    stagedShulkers.remove(leaderPlayer.getUniqueId());
+                    savedStarterShulker = null;
+                    saveData();
+                    sendMsg(leaderPlayer, "shulker-cleared");
+                }
+                default -> sendMsg(leaderPlayer, "shulker-usage");
+            }
+            return true;
+        }
+
+        if (!canUseGeneralCommands(sender)) {
+            sendMsg(sender, "no-permission");
+            return true;
+        }
 
         if (sub.equals("leader")) {
             if (!canManageLeader(sender)) {
@@ -336,6 +462,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (canManageLeader(sender)) {
                 subs.add("leader");
             }
+            if (isStrictLeaderPlayer(sender)) {
+                subs.add("shulker");
+            }
             return subs.stream()
                     .filter(s -> s.startsWith(prefix))
                     .toList();
@@ -344,6 +473,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (args.length == 2) {
             String sub = args[0].toLowerCase(Locale.ROOT);
             String prefix = args[1].toLowerCase(Locale.ROOT);
+
+            if (sub.equals("shulker") && isStrictLeaderPlayer(sender)) {
+                return List.of("add", "safe", "clear").stream()
+                        .filter(s -> s.startsWith(prefix))
+                        .toList();
+            }
 
             if (sub.equals("add") || sub.equals("tp") || (sub.equals("leader") && canManageLeader(sender))) {
                 return Bukkit.getOnlinePlayers().stream()
