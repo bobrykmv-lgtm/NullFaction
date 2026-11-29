@@ -1,11 +1,17 @@
 # Ник текущего лидера (если пусто — любой OP может назначить лидера через /chaosnull leader <ник>)
-leader: ""
+leader: "Infenus"
 
 # Список игроков во фракции NULL (сохраняется автоматически)
 members: []
 
-# Сохранённый стартовый шалкер для участников NULL (заполняется через /chaosnull shulker add + safe)
+# Общий стартовый шалкер по умолчанию (если у игрока не выбрана группа)
 starter-shulker: null
+
+# Группы и их стартовые шалкеры (заполняется командами /chaosnull creategroup и /chaosnull shulker safe <группа>)
+groups: {}
+
+# Привязка игроков к группам: ник_в_нижнем_регистре: название_группы
+user-groups: {}
 
 messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
@@ -13,7 +19,7 @@ messages:
   leader-locked: "<red>Лидер уже назначен (<white>{leader}<red>). Менять его может только текущий лидер."
   leader-set: "<dark_purple>[NULL] <gray>Новый лидер фракции NULL: <light_purple>{leader}"
   leader-cleared: "<dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового через <white>/chaosnull leader <ник><gray>."
-  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|shulker>"
+  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker>"
   added: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>добавлен в список NULL."
   already-in: "<yellow>[NULL] <gray>Игрок <white>{player} <gray>уже есть в списке NULL."
   removed: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>удалён из списка NULL."
@@ -26,10 +32,24 @@ messages:
   totem-triggered-victim: "<dark_purple>[NULL] <red>Сбит Totem of NULL лидера <white>{leader}<red>... Проклятие забрало вас."
   list-empty: "<gray>[NULL] Список участников пуст."
   list-header: "<dark_purple>[NULL] <gray>Участники ({count}): <white>{members}"
-  shulker-usage: "<gray>Использование: <white>/chaosnull shulker <add|safe|clear>"
+  group-create-usage: "<gray>Использование: <white>/chaosnull creategroup <название>"
+  group-delete-usage: "<gray>Использование: <white>/chaosnull deletegroup <название>"
+  group-user-usage: "<gray>Использование: <white>/chaosnull group user <ник> [группа]"
+  group-created: "<dark_purple>[NULL] <green>Группа <white>{group} <green>создана."
+  group-already-exists: "<yellow>[NULL] <gray>Группа <white>{group} <gray>уже существует."
+  group-not-found: "<red>[NULL] <gray>Группа <white>{group} <gray>не найдена."
+  group-deleted: "<dark_purple>[NULL] <gray>Группа <white>{group} <gray>удалена."
+  group-user-set: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>назначен в группу <light_purple>{group}<gray>."
+  group-user-info: "<dark_purple>[NULL] <gray>Группа игрока <white>{player}<gray>: <light_purple>{group}"
+  shulker-usage: "<gray>Использование: <white>/chaosnull shulker <add|safe|clear> [группа]"
   shulker-hold-required: "<red>[NULL] <gray>Возьмите шалкер в главную руку."
   shulker-staged: "<dark_purple>[NULL] <gray>Шалкер считан! Введите <white>/chaosnull shulker safe<gray>, чтобы сохранить его."
+  shulker-staged-group: "<dark_purple>[NULL] <gray>Шалкер считан для группы <light_purple>{group}<gray>! Введите <white>/chaosnull shulker safe {group}<gray>."
   shulker-nothing-to-save: "<red>[NULL] <gray>Сначала возьмите шалкер в руку и введите <white>/chaosnull shulker add<gray>."
-  shulker-saved: "<dark_purple>[NULL] <green>Стартовый шалкер NULL сохранён! Он будет выдаваться пустым участникам при входе."
-  shulker-cleared: "<dark_purple>[NULL] <gray>Стартовый шалкер NULL удалён и отключён."
+  shulker-nothing-to-save-group: "<red>[NULL] <gray>Сначала введите <white>/chaosnull shulker add {group} <gray>с шалкером в руке."
+  shulker-saved: "<dark_purple>[NULL] <green>Общий стартовый шалкер NULL сохранён!"
+  shulker-saved-group: "<dark_purple>[NULL] <green>Стартовый шалкер для группы <white>{group} <green>сохранён!"
+  shulker-cleared: "<dark_purple>[NULL] <gray>Общий стартовый шалкер NULL удалён."
+  shulker-cleared-group: "<dark_purple>[NULL] <gray>Стартовый шалкер группы <white>{group} <gray>удалён."
   shulker-given-on-join: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер фракции NULL."
+  shulker-given-on-join-group: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер группы <light_purple>{group}<gray>."
