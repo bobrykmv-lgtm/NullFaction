@@ -1,10 +1,10 @@
 name: NullFaction
-version: 1.1.0
+version: 1.2.0
 main: gg.chaossmp.chaosnull.ChaosNullPlugin
 api-version: '1.21'
 author: Infernus
-description: Управление фракцией NULL, Totem of NULL и стартовым шалкером
+description: Управление фракцией NULL, группами наборов, Totem of NULL и стартовыми шалкерами
 commands:
   chaosnull:
-    description: Управление участниками NULL, лидером, тотемом и шалкером
-    usage: /chaosnull <add|off|tp|totem|list|leader|shulker> [аргументы]
+    description: Управление участниками NULL, группами, лидером, тотемом и шалкерами
+    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker> [аргументы]
