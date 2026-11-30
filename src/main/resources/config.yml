@@ -1,5 +1,5 @@
 # Ник текущего лидера (если пусто — любой OP может назначить лидера через /chaosnull leader <ник>)
-leader: ""
+leader: "Infernus"
 
 # Список игроков во фракции NULL (сохраняется автоматически)
 members: []
@@ -13,13 +13,20 @@ groups: {}
 # Привязка игроков к группам
 user-groups: {}
 
-# Настройки маскировки участников NULL (чёрный скин + случайный ник вроде aLdsskgfDj2)
+# Выполнение команды скина для участников NULL при входе и каждые N минут
+skin-command:
+  enabled: true
+  # Команда без ведущего слеша. Доступен плейсхолдер {player}
+  command: "skin fullblack"
+  # false — выполнить от имени игрока; true — выполнить от консоли
+  run-as-console: false
+  # Интервал проверки в минутах (по умолчанию 5 минут)
+  interval-minutes: 5
+
+# Настройки маскировки ников участников NULL (рандомный ник вроде aLdsskgfDj2)
 disguise:
   enabled: true
   nick-length: 11
-  # Вставьте сюда value и signature чёрного скина с mineskin.org
-  skin-value: "ewogICJ0aW1lc3RhbXAiIDogMTY5ODUxNzU2OTA5NSwKICAicHJvZmlsZUlkIiA6ICJiNzQ4YWExODk3ZGU0Y2RiYjFhNTI1YjVjMjM3ZDc2MiIsCiAgInByb2ZpbGVOYW1lIiA6ICJUaXhpOCIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIiA6IHRydWUsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS83YjQzN2E1YzY5YjI4MGQ5ZmJmMDgwN2QzYjAyYjhhMmNlNDY3ZGUxNmYwZTQ0NjNkYjgxN2NkOTAwNzAwNjdhIiwKICAgICAgIm1ldGFkYXRhIiA6IHsKICAgICAgICAibW9kZWwiIDogInNsaW0iCiAgICAgIH0KICAgIH0KICB9Cn0="
-  skin-signature: "CjK5LVywtN9+xHuEdoncYmEBV/emLWRqIMRrZTkcb+ydojcQ2YQI+HNmt2aIl89ZGnSX03fz3tzcYFTiw1cQO6BWJz2nu0+AC/BTvn3WCRB03sE+QqdlHCMwpWozanIlxLN6spIjpXSVukbMtK7dSBpYEUku0lEXOb+6kB9AASdl0NgaOtFoHITIUNMnMBlup03H69C163VxkM+5MroI9ao3FkgTp29Or1B22aMWq4rBnUpd+Q5dGWGLvt8UjOdhs9ZeN84T4wLgGtp83hPr5WhpUp1xyhvyrplc4ThHSxJTh+rgcBDqgZm83w8c3DuOOtzGgou842fKJPBAfXIU9/YdBrPwDbv0Vkm6sRwnk4APheimpxEL7sFpgydX08rZ5GWB/OHjemimmo76J/QhisCuSVne69FYDe/WeqmXFdtfN8bpoq/aNFp+kewDrlIupK+0HxTDOp4TuWJ7DsTDuUrASab2bWQKRs0yUJwQEgmLvOml4KoiOkxhyoLaZDGuSii0mn7QQXG5mTE5T2k8sySzTXJhlBTECRsblvGyEKxYIGGP658chBBuj6S+j8sRQOQK2XEv3fTiDHEaWJUUTk+djrrxxomE3ZWI4WFfBHly2CBkhoLFpIS3Py+CPBOlEn48xXYjBa3WOpJr0jaE0ck07SGTb/jK2L8vat3gdMs="
 
 messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
@@ -62,7 +69,7 @@ messages:
   shulker-given-on-join: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер фракции NULL."
   shulker-given-on-join-group: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер группы <light_purple>{group}<gray>."
   mask-usage: "<gray>Использование: <white>/chaosnull mask <on|off|reroll>"
-  mask-enabled: "<dark_purple>[NULL] <green>Маскировка NULL (чёрный скин и случайные ники) включена."
-  mask-disabled: "<dark_purple>[NULL] <gray>Маскировка NULL выключена. Всем возвращены обычные ники и скины."
+  mask-enabled: "<dark_purple>[NULL] <green>Маскировка ников NULL включена."
+  mask-disabled: "<dark_purple>[NULL] <gray>Маскировка ников NULL выключена. Всем возвращены обычные ники."
   mask-rerolled: "<dark_purple>[NULL] <gray>Случайные ники участников NULL обновлены."
   mask-applied: "<dark_purple>[NULL] <gray>Ваш облик скрыт. Текущий шифр: <light_purple>{nick}"
