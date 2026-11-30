@@ -1,17 +1,26 @@
 # Ник текущего лидера (если пусто — любой OP может назначить лидера через /chaosnull leader <ник>)
-leader: "Infenus"
+leader: ""
 
 # Список игроков во фракции NULL (сохраняется автоматически)
 members: []
 
-# Общий стартовый шалкер по умолчанию (если у игрока не выбрана группа)
+# Общий стартовый шалкер по умолчанию
 starter-shulker: null
 
-# Группы и их стартовые шалкеры (заполняется командами /chaosnull creategroup и /chaosnull shulker safe <группа>)
+# Группы и их стартовые шалкеры
 groups: {}
 
-# Привязка игроков к группам: ник_в_нижнем_регистре: название_группы
+# Привязка игроков к группам
 user-groups: {}
+
+# Настройки маскировки участников NULL (чёрный скин + случайный ник вроде aLdsskgfDj2)
+disguise:
+  enabled: true
+  nick-length: 11
+  # Вставьте сюда value и signature чёрного скина (можно сгенерировать на mineskin.org)
+  # Если оставить пустым — плагин всё равно сменит ник на случайный и очистит стандартный скин
+  skin-value: ""
+  skin-signature: ""
 
 messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
@@ -19,7 +28,7 @@ messages:
   leader-locked: "<red>Лидер уже назначен (<white>{leader}<red>). Менять его может только текущий лидер."
   leader-set: "<dark_purple>[NULL] <gray>Новый лидер фракции NULL: <light_purple>{leader}"
   leader-cleared: "<dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового через <white>/chaosnull leader <ник><gray>."
-  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker>"
+  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|mask>"
   added: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>добавлен в список NULL."
   already-in: "<yellow>[NULL] <gray>Игрок <white>{player} <gray>уже есть в списке NULL."
   removed: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>удалён из списка NULL."
@@ -53,3 +62,8 @@ messages:
   shulker-cleared-group: "<dark_purple>[NULL] <gray>Стартовый шалкер группы <white>{group} <gray>удалён."
   shulker-given-on-join: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер фракции NULL."
   shulker-given-on-join-group: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер группы <light_purple>{group}<gray>."
+  mask-usage: "<gray>Использование: <white>/chaosnull mask <on|off|reroll>"
+  mask-enabled: "<dark_purple>[NULL] <green>Маскировка NULL (чёрный скин и случайные ники) включена."
+  mask-disabled: "<dark_purple>[NULL] <gray>Маскировка NULL выключена. Всем возвращены обычные ники и скины."
+  mask-rerolled: "<dark_purple>[NULL] <gray>Случайные ники участников NULL обновлены."
+  mask-applied: "<dark_purple>[NULL] <gray>Ваш облик скрыт. Текущий шифр: <light_purple>{nick}"
