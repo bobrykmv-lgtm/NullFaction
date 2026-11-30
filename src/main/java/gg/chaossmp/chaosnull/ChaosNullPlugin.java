@@ -1,7 +1,6 @@
 package gg.chaossmp.chaosnull;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
-import com.destroystokyo.paper.profile.ProfileProperty;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -40,7 +39,6 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,8 +72,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private ItemStack savedStarterShulker = null;
     private volatile boolean disguiseEnabled = true;
     private volatile int randomNickLength = 11;
-    private volatile String blackSkinValue = "";
-    private volatile String blackSkinSignature = "";
+
+    private volatile boolean skinCommandEnabled = true;
+    private volatile String skinCommandTemplate = "skin fullblack";
+    private volatile boolean skinRunAsConsole = false;
+    private volatile int skinCheckIntervalMinutes = 5;
 
     @Override
     public void onEnable() {
@@ -98,6 +99,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
+        // Удерживаем случайный ник в TAB и над головой
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             if (!disguiseEnabled) return;
             for (Player online : Bukkit.getOnlinePlayers()) {
@@ -108,9 +110,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }, 20L, 40L);
 
+        // Каждые N минут (по умолчанию 5 минут) выполняем команду скина для всех онлайн-участников NULL
+        long periodTicks = Math.max(1L, skinCheckIntervalMinutes) * 60L * 20L;
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (!skinCommandEnabled) return;
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                if (isNullMember(online)) {
+                    runSkinCommandForMember(online);
+                }
+            }
+        }, periodTicks, periodTicks);
+
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
                 + ", участников: " + nullMembers.size()
-                + ", маскировка: " + (disguiseEnabled ? "ВКЛ" : "ВЫКЛ"));
+                + ", авто-скин (" + skinCheckIntervalMinutes + " мин): " + (skinCommandEnabled ? "ВКЛ" : "ВЫКЛ"));
     }
 
     @Override
@@ -175,8 +188,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         disguiseEnabled = getConfig().getBoolean("disguise.enabled", true);
         randomNickLength = Math.max(4, Math.min(16, getConfig().getInt("disguise.nick-length", 11)));
-        blackSkinValue = getConfig().getString("disguise.skin-value", "").trim();
-        blackSkinSignature = getConfig().getString("disguise.skin-signature", "").trim();
+
+        skinCommandEnabled = getConfig().getBoolean("skin-command.enabled", true);
+        String rawSkinCmd = getConfig().getString("skin-command.command", "skin fullblack");
+        skinCommandTemplate = (rawSkinCmd == null || rawSkinCmd.isBlank())
+                ? "skin fullblack"
+                : rawSkinCmd.trim().replaceFirst("^/+", "");
+        skinRunAsConsole = getConfig().getBoolean("skin-command.run-as-console", false);
+        skinCheckIntervalMinutes = Math.max(1, getConfig().getInt("skin-command.interval-minutes", 5));
     }
 
     private void saveData() {
@@ -205,7 +224,25 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         getConfig().set("disguise.enabled", disguiseEnabled);
+        getConfig().set("skin-command.enabled", skinCommandEnabled);
         saveConfig();
+    }
+
+    private void runSkinCommandForMember(Player player) {
+        if (!skinCommandEnabled || player == null || !player.isOnline()) {
+            return;
+        }
+        String realName = getRealName(player);
+        String resolvedCommand = skinCommandTemplate.replace("{player}", realName);
+        if (resolvedCommand.isBlank()) {
+            return;
+        }
+
+        if (skinRunAsConsole) {
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolvedCommand);
+        } else {
+            player.performCommand(resolvedCommand);
+        }
     }
 
     private String normalizeGroupName(String raw) {
@@ -240,17 +277,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             sb.append(NICK_CHARS.charAt(random.nextInt(NICK_CHARS.length())));
         }
         return sb.toString();
-    }
-
-    private void applySkinProperty(PlayerProfile profile) {
-        profile.removeProperty("textures");
-        if (blackSkinValue != null && !blackSkinValue.isEmpty()) {
-            if (blackSkinSignature != null && !blackSkinSignature.isEmpty()) {
-                profile.setProperty(new ProfileProperty("textures", blackSkinValue, blackSkinSignature));
-            } else {
-                profile.setProperty(new ProfileProperty("textures", blackSkinValue));
-            }
-        }
     }
 
     private Team getOrCreateMaskTeam() {
@@ -301,7 +327,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         PlayerProfile disguisedProfile = player.getPlayerProfile().clone();
         disguisedProfile.setName(randomNick);
-        applySkinProperty(disguisedProfile);
         player.setPlayerProfile(disguisedProfile);
 
         syncTabAndNameTag(player, randomNick);
@@ -464,7 +489,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         PlayerProfile profile = event.getPlayerProfile();
         profile.setName(randomNick);
-        applySkinProperty(profile);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -501,6 +525,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (disguiseEnabled) {
                 applyNullDisguise(player, true);
             }
+
+            runSkinCommandForMember(player);
 
             if (isCompletelyEmpty(player)) {
                 String assignedGroup = userGroups.get(realLower);
@@ -722,6 +748,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         for (Player online : Bukkit.getOnlinePlayers()) {
                             if (isNullMember(online)) {
                                 applyNullDisguise(online, true);
+                                runSkinCommandForMember(online);
                             }
                         }
                         sendMsg(sender, "mask-enabled");
@@ -742,6 +769,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         for (Player online : Bukkit.getOnlinePlayers()) {
                             if (isNullMember(online)) {
                                 applyNullDisguise(online, true);
+                                runSkinCommandForMember(online);
                             }
                         }
                         sendMsg(sender, "mask-rerolled");
@@ -810,10 +838,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 userGroups.put(targetLower, groupName);
                 saveData();
 
-                if (isNewMember && disguiseEnabled) {
+                if (isNewMember) {
                     Player onlineTarget = findOnlineByRealName(targetName);
                     if (onlineTarget != null) {
-                        applyNullDisguise(onlineTarget, true);
+                        if (disguiseEnabled) {
+                            applyNullDisguise(onlineTarget, true);
+                        }
+                        runSkinCommandForMember(onlineTarget);
                     }
                 }
 
@@ -835,11 +866,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
                 saveData();
 
-                if (disguiseEnabled) {
-                    Player onlineTarget = findOnlineByRealName(targetName);
-                    if (onlineTarget != null) {
+                Player onlineTarget = findOnlineByRealName(targetName);
+                if (onlineTarget != null) {
+                    if (disguiseEnabled) {
                         applyNullDisguise(onlineTarget, true);
                     }
+                    runSkinCommandForMember(onlineTarget);
                 }
 
                 sendMsg(sender, "added", "{player}", targetName);
