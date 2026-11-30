@@ -13,18 +13,13 @@ groups: {}
 # Привязка игроков к группам
 user-groups: {}
 
-# Маскировка только ников участников NULL (без смены скинов)
-disguise:
-  enabled: true
-  nick-length: 11
-
 messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
   leader-only: "<red>Эту команду может использовать только лидер NULL (<white>{leader}<red>)."
   leader-locked: "<red>Лидер уже назначен (<white>{leader}<red>). Менять его может только текущий лидер."
   leader-set: "<dark_purple>[NULL] <gray>Новый лидер фракции NULL: <light_purple>{leader}"
   leader-cleared: "<dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового через <white>/chaosnull leader <ник><gray>."
-  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|mask>"
+  usage: "<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker>"
   added: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>добавлен в список NULL."
   already-in: "<yellow>[NULL] <gray>Игрок <white>{player} <gray>уже есть в списке NULL."
   removed: "<dark_purple>[NULL] <gray>Игрок <white>{player} <gray>удалён из списка NULL."
@@ -58,8 +53,3 @@ messages:
   shulker-cleared-group: "<dark_purple>[NULL] <gray>Стартовый шалкер группы <white>{group} <gray>удалён."
   shulker-given-on-join: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер фракции NULL."
   shulker-given-on-join-group: "<dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый шалкер группы <light_purple>{group}<gray>."
-  mask-usage: "<gray>Использование: <white>/chaosnull mask <on|off|reroll>"
-  mask-enabled: "<dark_purple>[NULL] <green>Маскировка ников NULL включена."
-  mask-disabled: "<dark_purple>[NULL] <gray>Маскировка ников NULL выключена. Всем возвращены обычные ники."
-  mask-rerolled: "<dark_purple>[NULL] <gray>Случайные ники участников NULL обновлены."
-  mask-applied: "<dark_purple>[NULL] <gray>Ваш ник скрыт. Текущий шифр: <light_purple>{nick}"
