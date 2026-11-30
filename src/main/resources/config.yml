@@ -17,10 +17,9 @@ user-groups: {}
 disguise:
   enabled: true
   nick-length: 11
-  # Вставьте сюда value и signature чёрного скина (можно сгенерировать на mineskin.org)
-  # Если оставить пустым — плагин всё равно сменит ник на случайный и очистит стандартный скин
-  skin-value: ""
-  skin-signature: ""
+  # Вставьте сюда value и signature чёрного скина с mineskin.org
+  skin-value: "ewogICJ0aW1lc3RhbXAiIDogMTY5ODUxNzU2OTA5NSwKICAicHJvZmlsZUlkIiA6ICJiNzQ4YWExODk3ZGU0Y2RiYjFhNTI1YjVjMjM3ZDc2MiIsCiAgInByb2ZpbGVOYW1lIiA6ICJUaXhpOCIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIiA6IHRydWUsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS83YjQzN2E1YzY5YjI4MGQ5ZmJmMDgwN2QzYjAyYjhhMmNlNDY3ZGUxNmYwZTQ0NjNkYjgxN2NkOTAwNzAwNjdhIiwKICAgICAgIm1ldGFkYXRhIiA6IHsKICAgICAgICAibW9kZWwiIDogInNsaW0iCiAgICAgIH0KICAgIH0KICB9Cn0="
+  skin-signature: "CjK5LVywtN9+xHuEdoncYmEBV/emLWRqIMRrZTkcb+ydojcQ2YQI+HNmt2aIl89ZGnSX03fz3tzcYFTiw1cQO6BWJz2nu0+AC/BTvn3WCRB03sE+QqdlHCMwpWozanIlxLN6spIjpXSVukbMtK7dSBpYEUku0lEXOb+6kB9AASdl0NgaOtFoHITIUNMnMBlup03H69C163VxkM+5MroI9ao3FkgTp29Or1B22aMWq4rBnUpd+Q5dGWGLvt8UjOdhs9ZeN84T4wLgGtp83hPr5WhpUp1xyhvyrplc4ThHSxJTh+rgcBDqgZm83w8c3DuOOtzGgou842fKJPBAfXIU9/YdBrPwDbv0Vkm6sRwnk4APheimpxEL7sFpgydX08rZ5GWB/OHjemimmo76J/QhisCuSVne69FYDe/WeqmXFdtfN8bpoq/aNFp+kewDrlIupK+0HxTDOp4TuWJ7DsTDuUrASab2bWQKRs0yUJwQEgmLvOml4KoiOkxhyoLaZDGuSii0mn7QQXG5mTE5T2k8sySzTXJhlBTECRsblvGyEKxYIGGP658chBBuj6S+j8sRQOQK2XEv3fTiDHEaWJUUTk+djrrxxomE3ZWI4WFfBHly2CBkhoLFpIS3Py+CPBOlEn48xXYjBa3WOpJr0jaE0ck07SGTb/jK2L8vat3gdMs="
 
 messages:
   no-permission: "<red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>)."
