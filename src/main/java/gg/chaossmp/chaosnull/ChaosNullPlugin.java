@@ -1,6 +1,5 @@
 package gg.chaossmp.chaosnull;
 
-import com.destroystokyo.paper.profile.PlayerProfile;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -22,7 +21,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityResurrectEvent;
-import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -64,19 +62,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
-    private final Map<UUID, PlayerProfile> originalProfiles = new ConcurrentHashMap<>();
+    private final Map<UUID, String> realNamesByUuid = new ConcurrentHashMap<>();
     private final Map<UUID, String> activeRandomNicks = new ConcurrentHashMap<>();
-    private final Map<UUID, String> preLoginNicks = new ConcurrentHashMap<>();
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
     private volatile boolean disguiseEnabled = true;
     private volatile int randomNickLength = 11;
-
-    private volatile boolean skinCommandEnabled = true;
-    private volatile String skinCommandTemplate = "skin fullblack";
-    private volatile boolean skinRunAsConsole = false;
-    private volatile int skinCheckIntervalMinutes = 5;
 
     @Override
     public void onEnable() {
@@ -91,45 +83,32 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         Bukkit.getPluginManager().registerEvents(this, this);
 
-        if (disguiseEnabled) {
-            for (Player online : Bukkit.getOnlinePlayers()) {
-                if (isNullMember(online)) {
-                    applyNullDisguise(online, false);
-                }
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            realNamesByUuid.putIfAbsent(online.getUniqueId(), online.getName());
+            if (disguiseEnabled && isNullMember(online)) {
+                applyNickMask(online, false);
             }
         }
 
-        // Удерживаем случайный ник в TAB и над головой
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             if (!disguiseEnabled) return;
             for (Player online : Bukkit.getOnlinePlayers()) {
                 String fakeNick = activeRandomNicks.get(online.getUniqueId());
                 if (fakeNick != null) {
-                    syncTabAndNameTag(online, fakeNick);
+                    syncNickDisplay(online, fakeNick);
                 }
             }
-        }, 20L, 40L);
-
-        // Каждые N минут (по умолчанию 5 минут) выполняем команду скина для всех онлайн-участников NULL
-        long periodTicks = Math.max(1L, skinCheckIntervalMinutes) * 60L * 20L;
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (!skinCommandEnabled) return;
-            for (Player online : Bukkit.getOnlinePlayers()) {
-                if (isNullMember(online)) {
-                    runSkinCommandForMember(online);
-                }
-            }
-        }, periodTicks, periodTicks);
+        }, 40L, 100L);
 
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
                 + ", участников: " + nullMembers.size()
-                + ", авто-скин (" + skinCheckIntervalMinutes + " мин): " + (skinCommandEnabled ? "ВКЛ" : "ВЫКЛ"));
+                + ", маскировка ников: " + (disguiseEnabled ? "ВКЛ" : "ВЫКЛ"));
     }
 
     @Override
     public void onDisable() {
         for (Player online : Bukkit.getOnlinePlayers()) {
-            restoreOriginalIdentity(online);
+            restoreRealNick(online);
         }
         Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
         if (team != null) {
@@ -188,14 +167,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         disguiseEnabled = getConfig().getBoolean("disguise.enabled", true);
         randomNickLength = Math.max(4, Math.min(16, getConfig().getInt("disguise.nick-length", 11)));
-
-        skinCommandEnabled = getConfig().getBoolean("skin-command.enabled", true);
-        String rawSkinCmd = getConfig().getString("skin-command.command", "skin fullblack");
-        skinCommandTemplate = (rawSkinCmd == null || rawSkinCmd.isBlank())
-                ? "skin fullblack"
-                : rawSkinCmd.trim().replaceFirst("^/+", "");
-        skinRunAsConsole = getConfig().getBoolean("skin-command.run-as-console", false);
-        skinCheckIntervalMinutes = Math.max(1, getConfig().getInt("skin-command.interval-minutes", 5));
     }
 
     private void saveData() {
@@ -224,25 +195,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         getConfig().set("disguise.enabled", disguiseEnabled);
-        getConfig().set("skin-command.enabled", skinCommandEnabled);
         saveConfig();
-    }
-
-    private void runSkinCommandForMember(Player player) {
-        if (!skinCommandEnabled || player == null || !player.isOnline()) {
-            return;
-        }
-        String realName = getRealName(player);
-        String resolvedCommand = skinCommandTemplate.replace("{player}", realName);
-        if (resolvedCommand.isBlank()) {
-            return;
-        }
-
-        if (skinRunAsConsole) {
-            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolvedCommand);
-        } else {
-            player.performCommand(resolvedCommand);
-        }
     }
 
     private String normalizeGroupName(String raw) {
@@ -250,16 +203,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return raw.trim().toLowerCase(Locale.ROOT).replace('.', '_');
     }
 
-    private boolean isNullMember(Player player) {
-        UUID uuid = player.getUniqueId();
-        PlayerProfile orig = originalProfiles.get(uuid);
-        String realName = (orig != null && orig.getName() != null) ? orig.getName() : player.getName();
-        return nullMembers.contains(realName.toLowerCase(Locale.ROOT));
+    private String getRealName(Player player) {
+        return realNamesByUuid.computeIfAbsent(player.getUniqueId(), id -> player.getName());
     }
 
-    private String getRealName(Player player) {
-        PlayerProfile orig = originalProfiles.get(player.getUniqueId());
-        return (orig != null && orig.getName() != null) ? orig.getName() : player.getName();
+    private boolean isNullMember(Player player) {
+        return nullMembers.contains(getRealName(player).toLowerCase(Locale.ROOT));
     }
 
     private Player findOnlineByRealName(String targetName) {
@@ -289,89 +238,54 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         team.prefix(Component.empty());
         team.suffix(Component.empty());
         team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.ALWAYS);
+        team.setOption(Team.Option.COLLISION_RULE, Team.OptionStatus.ALWAYS);
         return team;
     }
 
-    private void syncTabAndNameTag(Player player, String randomNick) {
+    private void syncNickDisplay(Player player, String randomNick) {
         Component nickComponent = Component.text(randomNick, NamedTextColor.DARK_GRAY);
         player.displayName(nickComponent);
         player.playerListName(nickComponent);
 
         Team team = getOrCreateMaskTeam();
-        if (!team.hasEntry(randomNick)) {
-            team.addEntry(randomNick);
+        String realName = getRealName(player);
+        if (!team.hasEntry(realName)) {
+            team.addEntry(realName);
         }
     }
 
-    private void applyNullDisguise(Player player, boolean notifyPlayer) {
+    private void applyNickMask(Player player, boolean notifyPlayer) {
         if (!disguiseEnabled || !player.isOnline()) {
             return;
         }
 
         UUID uuid = player.getUniqueId();
-        originalProfiles.computeIfAbsent(uuid, id -> player.getPlayerProfile().clone());
+        realNamesByUuid.putIfAbsent(uuid, player.getName());
 
-        String oldFake = activeRandomNicks.get(uuid);
-        if (oldFake != null) {
-            Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
-            if (team != null) {
-                team.removeEntry(oldFake);
-            }
-        }
-
-        String randomNick = preLoginNicks.remove(uuid);
-        if (randomNick == null || randomNick.isBlank()) {
-            randomNick = generateRandomNick(randomNickLength);
-        }
+        String randomNick = generateRandomNick(randomNickLength);
         activeRandomNicks.put(uuid, randomNick);
-
-        PlayerProfile disguisedProfile = player.getPlayerProfile().clone();
-        disguisedProfile.setName(randomNick);
-        player.setPlayerProfile(disguisedProfile);
-
-        syncTabAndNameTag(player, randomNick);
-        refreshPlayerVisibility(player);
+        syncNickDisplay(player, randomNick);
 
         if (notifyPlayer) {
             sendMsg(player, "mask-applied", "{nick}", randomNick);
         }
     }
 
-    private void restoreOriginalIdentity(Player player) {
+    private void restoreRealNick(Player player) {
         UUID uuid = player.getUniqueId();
-        preLoginNicks.remove(uuid);
-        String oldFake = activeRandomNicks.remove(uuid);
-        if (oldFake != null) {
-            Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
-            if (team != null) {
-                team.removeEntry(oldFake);
-            }
+        activeRandomNicks.remove(uuid);
+
+        Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
+        if (team != null) {
+            team.removeEntry(getRealName(player));
+            team.removeEntry(player.getName());
         }
 
-        PlayerProfile original = originalProfiles.remove(uuid);
-        if (original != null && player.isOnline()) {
-            player.setPlayerProfile(original);
-            String realName = original.getName() != null ? original.getName() : player.getName();
+        if (player.isOnline()) {
+            String realName = getRealName(player);
             player.displayName(Component.text(realName));
             player.playerListName(Component.text(realName));
-            refreshPlayerVisibility(player);
         }
-    }
-
-    private void refreshPlayerVisibility(Player target) {
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (!viewer.getUniqueId().equals(target.getUniqueId())) {
-                viewer.hidePlayer(this, target);
-            }
-        }
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (!target.isOnline()) return;
-            for (Player viewer : Bukkit.getOnlinePlayers()) {
-                if (!viewer.getUniqueId().equals(target.getUniqueId())) {
-                    viewer.showPlayer(this, target);
-                }
-            }
-        }, 2L);
     }
 
     private boolean hasLeader() {
@@ -476,22 +390,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
-    public void onPreLogin(AsyncPlayerPreLoginEvent event) {
-        if (!disguiseEnabled) return;
-        String realLower = event.getName().toLowerCase(Locale.ROOT);
-        if (!nullMembers.contains(realLower)) return;
-
-        UUID uuid = event.getUniqueId();
-        originalProfiles.putIfAbsent(uuid, event.getPlayerProfile().clone());
-
-        String randomNick = generateRandomNick(randomNickLength);
-        preLoginNicks.put(uuid, randomNick);
-
-        PlayerProfile profile = event.getPlayerProfile();
-        profile.setName(randomNick);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
     public void onAsyncChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
         String fakeNick = activeRandomNicks.get(player.getUniqueId());
@@ -510,12 +408,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        String realLower = player.getName().toLowerCase(Locale.ROOT);
+        realNamesByUuid.putIfAbsent(player.getUniqueId(), player.getName());
+        String realLower = getRealName(player).toLowerCase(Locale.ROOT);
         if (!nullMembers.contains(realLower)) {
             return;
         }
-
-        originalProfiles.putIfAbsent(player.getUniqueId(), player.getPlayerProfile().clone());
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!player.isOnline() || !isNullMember(player)) {
@@ -523,10 +420,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             if (disguiseEnabled) {
-                applyNullDisguise(player, true);
+                applyNickMask(player, true);
             }
-
-            runSkinCommandForMember(player);
 
             if (isCompletelyEmpty(player)) {
                 String assignedGroup = userGroups.get(realLower);
@@ -557,15 +452,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
-        preLoginNicks.remove(uuid);
-        String oldFake = activeRandomNicks.remove(uuid);
-        if (oldFake != null) {
-            Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
-            if (team != null) {
-                team.removeEntry(oldFake);
-            }
+        activeRandomNicks.remove(uuid);
+        realNamesByUuid.remove(uuid);
+        Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
+        if (team != null) {
+            team.removeEntry(event.getPlayer().getName());
         }
-        originalProfiles.remove(uuid);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -747,8 +639,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         saveData();
                         for (Player online : Bukkit.getOnlinePlayers()) {
                             if (isNullMember(online)) {
-                                applyNullDisguise(online, true);
-                                runSkinCommandForMember(online);
+                                applyNickMask(online, true);
                             }
                         }
                         sendMsg(sender, "mask-enabled");
@@ -757,7 +648,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         disguiseEnabled = false;
                         saveData();
                         for (Player online : Bukkit.getOnlinePlayers()) {
-                            restoreOriginalIdentity(online);
+                            restoreRealNick(online);
                         }
                         sendMsg(sender, "mask-disabled");
                     }
@@ -768,8 +659,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         }
                         for (Player online : Bukkit.getOnlinePlayers()) {
                             if (isNullMember(online)) {
-                                applyNullDisguise(online, true);
-                                runSkinCommandForMember(online);
+                                applyNickMask(online, true);
                             }
                         }
                         sendMsg(sender, "mask-rerolled");
@@ -838,13 +728,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 userGroups.put(targetLower, groupName);
                 saveData();
 
-                if (isNewMember) {
+                if (isNewMember && disguiseEnabled) {
                     Player onlineTarget = findOnlineByRealName(targetName);
                     if (onlineTarget != null) {
-                        if (disguiseEnabled) {
-                            applyNullDisguise(onlineTarget, true);
-                        }
-                        runSkinCommandForMember(onlineTarget);
+                        applyNickMask(onlineTarget, true);
                     }
                 }
 
@@ -866,12 +753,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
                 saveData();
 
-                Player onlineTarget = findOnlineByRealName(targetName);
-                if (onlineTarget != null) {
-                    if (disguiseEnabled) {
-                        applyNullDisguise(onlineTarget, true);
+                if (disguiseEnabled) {
+                    Player onlineTarget = findOnlineByRealName(targetName);
+                    if (onlineTarget != null) {
+                        applyNickMask(onlineTarget, true);
                     }
-                    runSkinCommandForMember(onlineTarget);
                 }
 
                 sendMsg(sender, "added", "{player}", targetName);
@@ -893,7 +779,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
                 Player onlineTarget = findOnlineByRealName(targetName);
                 if (onlineTarget != null) {
-                    restoreOriginalIdentity(onlineTarget);
+                    restoreRealNick(onlineTarget);
                 }
 
                 sendMsg(sender, "removed", "{player}", targetName);
