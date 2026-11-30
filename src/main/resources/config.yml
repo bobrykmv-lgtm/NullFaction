@@ -1,5 +1,5 @@
 # Ник текущего лидера (если пусто — любой OP может назначить лидера через /chaosnull leader <ник>)
-leader: "Infernus"
+leader: ""
 
 # Список игроков во фракции NULL (сохраняется автоматически)
 members: []
@@ -13,17 +13,7 @@ groups: {}
 # Привязка игроков к группам
 user-groups: {}
 
-# Выполнение команды скина для участников NULL при входе и каждые N минут
-skin-command:
-  enabled: true
-  # Команда без ведущего слеша. Доступен плейсхолдер {player}
-  command: "skin fullblack"
-  # false — выполнить от имени игрока; true — выполнить от консоли
-  run-as-console: false
-  # Интервал проверки в минутах (по умолчанию 5 минут)
-  interval-minutes: 5
-
-# Настройки маскировки ников участников NULL (рандомный ник вроде aLdsskgfDj2)
+# Маскировка только ников участников NULL (без смены скинов)
 disguise:
   enabled: true
   nick-length: 11
@@ -72,4 +62,4 @@ messages:
   mask-enabled: "<dark_purple>[NULL] <green>Маскировка ников NULL включена."
   mask-disabled: "<dark_purple>[NULL] <gray>Маскировка ников NULL выключена. Всем возвращены обычные ники."
   mask-rerolled: "<dark_purple>[NULL] <gray>Случайные ники участников NULL обновлены."
-  mask-applied: "<dark_purple>[NULL] <gray>Ваш облик скрыт. Текущий шифр: <light_purple>{nick}"
+  mask-applied: "<dark_purple>[NULL] <gray>Ваш ник скрыт. Текущий шифр: <light_purple>{nick}"
