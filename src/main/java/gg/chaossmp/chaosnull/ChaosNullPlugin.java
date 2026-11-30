@@ -23,6 +23,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityResurrectEvent;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -47,6 +48,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
@@ -57,22 +59,23 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private final SecureRandom random = new SecureRandom();
     private final MiniMessage mm = MiniMessage.miniMessage();
-    private final Set<String> nullMembers = new HashSet<>();
+    private final Set<String> nullMembers = ConcurrentHashMap.newKeySet();
     private final Set<String> definedGroups = new LinkedHashSet<>();
     private final Map<String, ItemStack> groupShulkers = new LinkedHashMap<>();
     private final Map<String, String> userGroups = new HashMap<>();
     private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
-    private final Map<UUID, PlayerProfile> originalProfiles = new HashMap<>();
-    private final Map<UUID, String> activeRandomNicks = new HashMap<>();
+    private final Map<UUID, PlayerProfile> originalProfiles = new ConcurrentHashMap<>();
+    private final Map<UUID, String> activeRandomNicks = new ConcurrentHashMap<>();
+    private final Map<UUID, String> preLoginNicks = new ConcurrentHashMap<>();
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
-    private boolean disguiseEnabled = true;
-    private int randomNickLength = 11;
-    private String blackSkinValue = "";
-    private String blackSkinSignature = "";
+    private volatile boolean disguiseEnabled = true;
+    private volatile int randomNickLength = 11;
+    private volatile String blackSkinValue = "";
+    private volatile String blackSkinSignature = "";
 
     @Override
     public void onEnable() {
@@ -95,7 +98,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        // Удерживаем случайный ник в TAB и над головой, если другие плагины пытаются его перезаписать
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             if (!disguiseEnabled) return;
             for (Player online : Bukkit.getOnlinePlayers()) {
@@ -240,6 +242,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return sb.toString();
     }
 
+    private void applySkinProperty(PlayerProfile profile) {
+        profile.removeProperty("textures");
+        if (blackSkinValue != null && !blackSkinValue.isEmpty()) {
+            if (blackSkinSignature != null && !blackSkinSignature.isEmpty()) {
+                profile.setProperty(new ProfileProperty("textures", blackSkinValue, blackSkinSignature));
+            } else {
+                profile.setProperty(new ProfileProperty("textures", blackSkinValue));
+            }
+        }
+    }
+
     private Team getOrCreateMaskTeam() {
         Scoreboard sb = Bukkit.getScoreboardManager().getMainScoreboard();
         Team team = sb.getTeam(NULL_TEAM_NAME);
@@ -280,28 +293,18 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        String randomNick = generateRandomNick(randomNickLength);
+        String randomNick = preLoginNicks.remove(uuid);
+        if (randomNick == null || randomNick.isBlank()) {
+            randomNick = generateRandomNick(randomNickLength);
+        }
         activeRandomNicks.put(uuid, randomNick);
 
-        // 1. Меняем имя и скин в PlayerProfile — это меняет ник над головой для всех клиентов
         PlayerProfile disguisedProfile = player.getPlayerProfile().clone();
         disguisedProfile.setName(randomNick);
-
-        if (!blackSkinValue.isEmpty()) {
-            disguisedProfile.removeProperty("textures");
-            if (!blackSkinSignature.isEmpty()) {
-                disguisedProfile.setProperty(new ProfileProperty("textures", blackSkinValue, blackSkinSignature));
-            } else {
-                disguisedProfile.setProperty(new ProfileProperty("textures", blackSkinValue));
-            }
-        }
-
+        applySkinProperty(disguisedProfile);
         player.setPlayerProfile(disguisedProfile);
 
-        // 2. Синхронизируем TAB, чат и Scoreboard-команду для ника над головой
         syncTabAndNameTag(player, randomNick);
-
-        // 3. Переотправляем пакет игрока всем окружающим, чтобы табличка над головой и скин обновились мгновенно
         refreshPlayerVisibility(player);
 
         if (notifyPlayer) {
@@ -311,6 +314,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private void restoreOriginalIdentity(Player player) {
         UUID uuid = player.getUniqueId();
+        preLoginNicks.remove(uuid);
         String oldFake = activeRandomNicks.remove(uuid);
         if (oldFake != null) {
             Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
@@ -446,13 +450,37 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return meta.getPersistentDataContainer().has(nullTotemKey, PersistentDataType.BYTE);
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPreLogin(AsyncPlayerPreLoginEvent event) {
+        if (!disguiseEnabled) return;
+        String realLower = event.getName().toLowerCase(Locale.ROOT);
+        if (!nullMembers.contains(realLower)) return;
+
+        UUID uuid = event.getUniqueId();
+        originalProfiles.putIfAbsent(uuid, event.getPlayerProfile().clone());
+
+        String randomNick = generateRandomNick(randomNickLength);
+        preLoginNicks.put(uuid, randomNick);
+
+        PlayerProfile profile = event.getPlayerProfile();
+        profile.setName(randomNick);
+        applySkinProperty(profile);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onAsyncChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
         String fakeNick = activeRandomNicks.get(player.getUniqueId());
-        if (disguiseEnabled && fakeNick != null) {
-            player.displayName(Component.text(fakeNick, NamedTextColor.DARK_GRAY));
-        }
+        if (!disguiseEnabled || fakeNick == null) return;
+
+        Component disguisedName = Component.text(fakeNick, NamedTextColor.DARK_GRAY);
+        player.displayName(disguisedName);
+        event.renderer((source, sourceDisplayName, message, viewer) ->
+                Component.text("<")
+                        .color(NamedTextColor.GRAY)
+                        .append(disguisedName)
+                        .append(Component.text("> ", NamedTextColor.GRAY))
+                        .append(message));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -463,7 +491,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        originalProfiles.put(player.getUniqueId(), player.getPlayerProfile().clone());
+        originalProfiles.putIfAbsent(player.getUniqueId(), player.getPlayerProfile().clone());
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!player.isOnline() || !isNullMember(player)) {
@@ -503,6 +531,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
+        preLoginNicks.remove(uuid);
         String oldFake = activeRandomNicks.remove(uuid);
         if (oldFake != null) {
             Team team = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(NULL_TEAM_NAME);
