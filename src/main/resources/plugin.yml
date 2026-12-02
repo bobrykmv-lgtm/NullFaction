@@ -3,8 +3,18 @@ version: 1.5.0
 main: gg.chaossmp.chaosnull.ChaosNullPlugin
 api-version: '1.21'
 author: Infernus
-description: Управление фракцией NULL, группами наборов, Totem of NULL, стартовыми шалкерами и невидимостью
+description: Управление фракцией NULL, группами наборов, Totem of NULL, стартовыми шалкерами, невидимостью и ботами
+
 commands:
   chaosnull:
-    description: Управление участниками NULL, группами, лидером, тотемом и шалкерами
-    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker> [аргументы]
+    description: Управление участниками NULL, группами, лидером, тотемом, шалкерами и ботами
+    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot> [аргументы]
+    permission: chaosnull.use
+
+permissions:
+  chaosnull.use:
+    description: Базовый доступ к команде /chaosnull
+    default: true
+  chaosnull.admin:
+    description: Полный доступ администратора к командам /chaosnull
+    default: op
