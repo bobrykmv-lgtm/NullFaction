@@ -19,6 +19,7 @@ bot-config:
   heal-threshold-hp: 14.0
   formation:
     back-distance: 2.2
+    row-spacing: 1.35
     col-spacing: 1.25
   armor: {}
   sword: null
