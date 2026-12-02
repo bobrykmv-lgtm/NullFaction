@@ -94,9 +94,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private int maxBotsPerSpawn = ABSOLUTE_MAX_BOTS;
     private int goldenApplesPerBot = 384;
     private double botHealThresholdHp = 14.0;
-    private double formationBackDistance = 1.8;
-    private double formationRowSpacing = 0.90;
-    private double formationColSpacing = 0.85;
+    private double formationBackDistance = 2.0;
+    private double formationRowSpacing = 1.0;
+    private double formationColSpacing = 1.0;
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
@@ -129,7 +129,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }, FIVE_MINUTES_TICKS, FIVE_MINUTES_TICKS);
 
-        this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 5L, 5L);
+        this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 4L, 4L);
 
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
                 + ", участников: " + nullMembers.size() + ", max-bots: " + maxBotsPerSpawn);
@@ -198,9 +198,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 384));
         botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 14.0)));
 
-        formationBackDistance = Math.max(0.5, getConfig().getDouble("bot-config.formation.back-distance", 1.8));
-        formationRowSpacing = Math.max(0.4, getConfig().getDouble("bot-config.formation.row-spacing", 0.90));
-        formationColSpacing = Math.max(0.4, getConfig().getDouble("bot-config.formation.col-spacing", 0.85));
+        formationBackDistance = Math.max(0.5, getConfig().getDouble("bot-config.formation.back-distance", 2.0));
+        formationRowSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.row-spacing", 1.0));
+        formationColSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.col-spacing", 1.0));
 
         savedBotArmor = new ItemStack[4];
         ConfigurationSection botArmorSec = getConfig().getConfigurationSection("bot-config.armor");
@@ -998,7 +998,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             case "stops" -> {
                 if (stoppedBotOwners.contains(uuid)) {
                     stoppedBotOwners.remove(uuid);
-                    sendBotDirect(leader, "<green>Боти знову слухаються та тримають згрупований квадрат позаду вас.");
+                    sendBotDirect(leader, "<green>Боти знову йдуть рівними рядками позаду вас.");
                 } else {
                     stoppedBotOwners.add(uuid);
                     for (NullBot botData : getBotsByOwner(uuid)) {
@@ -1006,11 +1006,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         botData.state = BotBehaviorState.MANUAL_STOP;
                         Entity e = Bukkit.getEntity(botData.botId);
                         if (e instanceof Zombie z) {
-                            stopHorizontalVelocity(z);
+                            z.setAI(false);
+                            z.setCollidable(false);
+                            z.setVelocity(new Vector(0, 0, 0));
                             lookDirectlyAtOwner(z, leader);
                         }
                     }
-                    sendBotDirect(leader, "<yellow>Боти зупинені, стоять на місці та дивляться на вас.");
+                    sendBotDirect(leader, "<yellow>Боти зупинені рівними рядками та дивляться на вас.");
                 }
             }
 
@@ -1200,33 +1202,44 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return true;
     }
 
+    private Vector getCardinalForward(float yaw) {
+        int sector = Math.round(yaw / 90.0f) & 3;
+        return switch (sector) {
+            case 0 -> new Vector(0, 0, 1);
+            case 1 -> new Vector(-1, 0, 0);
+            case 2 -> new Vector(0, 0, -1);
+            default -> new Vector(1, 0, 0);
+        };
+    }
+
+    private Location computeSquareSlotLocation(Location leaderLoc, int index, int totalCount) {
+        int side = Math.max(1, (int) Math.ceil(Math.sqrt(totalCount)));
+        int row = index / side;
+        int col = index % side;
+        double centeredCol = col - (side - 1) / 2.0;
+
+        Vector forward = getCardinalForward(leaderLoc.getYaw());
+        Vector back = forward.clone().multiply(-1.0);
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+
+        Location slot = leaderLoc.clone()
+                .add(back.multiply(formationBackDistance + row * formationRowSpacing))
+                .add(right.multiply(centeredCol * formationColSpacing));
+        slot.setY(leaderLoc.getY());
+        return slot;
+    }
+
     private int spawnBotsAllAtOnce(Player leader, int count) {
         Location center = leader.getLocation();
         World world = center.getWorld();
         if (world == null) return 0;
 
-        int side = Math.max(1, (int) Math.ceil(Math.sqrt(count)));
+        int existingCount = getBotsByOwner(leader.getUniqueId()).size();
+        int totalAfter = existingCount + count;
         int spawnedCount = 0;
 
-        Vector forward = center.getDirection().setY(0.0);
-        if (forward.lengthSquared() < 0.0001) {
-            double yawRad = Math.toRadians(center.getYaw());
-            forward = new Vector(-Math.sin(yawRad), 0, Math.cos(yawRad));
-        }
-        forward.normalize();
-        Vector back = forward.clone().multiply(-1.0);
-        Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
-
         for (int i = 0; i < count; i++) {
-            int row = i / side;
-            int col = i % side;
-            double centeredCol = col - (side - 1) / 2.0;
-
-            Location spawnLoc = center.clone()
-                    .add(back.clone().multiply(formationBackDistance + row * formationRowSpacing))
-                    .add(right.clone().multiply(centeredCol * formationColSpacing));
-            spawnLoc.setY(center.getY());
-
+            Location spawnLoc = computeSquareSlotLocation(center, existingCount + i, totalAfter);
             Zombie bot = spawnBotBody(world, spawnLoc, leader.getUniqueId());
             if (bot != null) {
                 lookDirectlyAtOwner(bot, leader);
@@ -1269,6 +1282,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             bot.setRemoveWhenFarAway(false);
             bot.setPersistent(true);
             bot.setInvulnerable(true);
+            bot.setAI(false);
+            bot.setCollidable(false);
         } catch (Throwable ignored) {
         }
 
@@ -1360,6 +1375,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             try {
                 bot.setSilent(true);
                 bot.setInvulnerable(true);
+                bot.setCollidable(false);
                 if (!bot.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
                     bot.addPotionEffect(new PotionEffect(
                             PotionEffectType.INVISIBILITY,
@@ -1382,7 +1398,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (stoppedBotOwners.contains(data.ownerId)) {
                     data.currentTargetId = null;
                     data.state = BotBehaviorState.MANUAL_STOP;
-                    stopHorizontalVelocity(bot);
+                    bot.setAI(false);
+                    bot.setVelocity(new Vector(0, 0, 0));
                     if (owner != null && owner.isOnline() && owner.getWorld().equals(bot.getWorld())) {
                         lookDirectlyAtOwner(bot, owner);
                     }
@@ -1390,6 +1407,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
 
                 if (owner == null || !owner.isOnline() || owner.isDead()) {
+                    bot.setAI(false);
                     continue;
                 }
 
@@ -1397,10 +1415,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (target != null && !target.getUniqueId().equals(data.ownerId)) {
                     data.currentTargetId = target.getUniqueId();
                     data.state = BotBehaviorState.COMBAT;
+                    bot.setAI(true);
                     attackTargetPvpStyle(bot, target, data);
                 } else {
                     data.currentTargetId = null;
-                    followOwnerInGroupedSquare(bot, owner, data);
+                    bot.setAI(false);
+                    followOwnerInNeatRows(bot, owner, data);
                 }
             } catch (Throwable t) {
                 getLogger().warning("Помилка в tickBots для бота " + botId + ": " + t.getMessage());
@@ -1446,7 +1466,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private void attackTargetPvpStyle(Zombie bot, LivingEntity target, NullBot data) {
         if (target.getUniqueId().equals(data.ownerId) || isProtectedNullEntity(target, data.ownerId)) {
             data.currentTargetId = null;
-            stopHorizontalVelocity(bot);
+            bot.setAI(false);
+            bot.setVelocity(new Vector(0, 0, 0));
             return;
         }
 
@@ -1523,7 +1544,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    private void followOwnerInGroupedSquare(Zombie bot, Player owner, NullBot data) {
+    private void followOwnerInNeatRows(Zombie bot, Player owner, NullBot data) {
         Location leaderLoc = owner.getLocation();
         if (!bot.getWorld().equals(leaderLoc.getWorld())) {
             bot.teleport(leaderLoc);
@@ -1536,7 +1557,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (isAnyBotWatchedByOwner(owner, squad)) {
             data.state = BotBehaviorState.WATCH_STOP;
-            stopHorizontalVelocity(bot);
+            bot.setVelocity(new Vector(0, 0, 0));
             lookDirectlyAtOwner(bot, owner);
             return;
         }
@@ -1551,39 +1572,26 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        int total = Math.max(1, squad.size());
-        int squareSide = Math.max(1, (int) Math.ceil(Math.sqrt(total)));
-        int row = idx / squareSide;
-        int col = idx % squareSide;
-
-        double centeredCol = col - (squareSide - 1) / 2.0;
-
-        Vector forward = leaderLoc.getDirection().setY(0.0);
-        if (forward.lengthSquared() < 0.0001) {
-            double yawRad = Math.toRadians(leaderLoc.getYaw());
-            forward = new Vector(-Math.sin(yawRad), 0, Math.cos(yawRad));
-        }
-        forward.normalize();
-        Vector back = forward.clone().multiply(-1.0);
-        Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
-
-        double backOffset = formationBackDistance + row * formationRowSpacing;
-        double sideOffset = centeredCol * formationColSpacing;
-
-        Location squarePos = leaderLoc.clone()
-                .add(back.multiply(backOffset))
-                .add(right.multiply(sideOffset));
-        squarePos.setY(leaderLoc.getY());
-
+        Location squarePos = computeSquareSlotLocation(leaderLoc, idx, squad.size());
         double distSq = bot.getLocation().distanceSquared(squarePos);
-        if (distSq > 1600.0) {
+
+        if (distSq > 900.0) {
             bot.teleport(squarePos);
             lookDirectlyAtOwner(bot, owner);
-        } else if (distSq > 0.20) {
-            moveBotToward(bot, squarePos, 0.32);
+        } else if (distSq > 0.16) {
+            Vector step = squarePos.toVector().subtract(bot.getLocation().toVector());
+            double len = step.length();
+            if (len > 0.001) {
+                double moveStep = Math.min(len, 0.55);
+                Location nextPos = bot.getLocation().add(step.multiply(moveStep / len));
+                bot.teleport(nextPos);
+            }
             lookDirectlyAtOwner(bot, owner);
         } else {
-            stopHorizontalVelocity(bot);
+            if (distSq > 0.0025) {
+                bot.teleport(squarePos);
+            }
+            bot.setVelocity(new Vector(0, 0, 0));
             lookDirectlyAtOwner(bot, owner);
         }
     }
