@@ -79,18 +79,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final NamespacedKey botOwnerKey = new NamespacedKey(this, "null_bot_owner");
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
-    // Хранилище ботов и шаблонов их снаряжения
     private final Map<UUID, NullBot> activeBots = new HashMap<>();
     private final Map<UUID, ItemStack[]> stagedBotArmor = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotSword = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotShield = new HashMap<>();
-    private ItemStack[] savedBotArmor = new ItemStack[4]; // [helmet, chestplate, leggings, boots]
+    private ItemStack[] savedBotArmor = new ItemStack[4];
     private ItemStack savedBotSword = null;
     private ItemStack savedBotShield = null;
 
     private int maxBotsPerSpawn = ABSOLUTE_MAX_BOTS;
-    private int goldenApplesPerBot = 384; // 6 стаков
-    private double botHealThresholdHp = 14.0; // < 7 сердец из 10
+    private int goldenApplesPerBot = 384;
+    private double botHealThresholdHp = 14.0;
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
@@ -115,7 +114,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        // Каждые 5 минут проверяем участников NULL и пополняем невидимость, если её нет
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player online : Bukkit.getOnlinePlayers()) {
                 if (isNullMember(online)) {
@@ -124,7 +122,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }, FIVE_MINUTES_TICKS, FIVE_MINUTES_TICKS);
 
-        // ИИ-цикл ботов NULL (каждые 5 тиков = 0.25 сек)
         this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 5L, 5L);
 
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
@@ -189,7 +186,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        // Загрузка параметров и экипировки ботов (максимум 10000)
         int configuredMax = getConfig().getInt("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
         maxBotsPerSpawn = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredMax));
         goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 384));
@@ -232,7 +228,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        // Сохранение параметров и экипировки ботов
         getConfig().set("bot-config.max-bots", maxBotsPerSpawn);
         getConfig().set("bot-config.golden-apples-per-bot", goldenApplesPerBot);
         getConfig().set("bot-config.heal-threshold-hp", botHealThresholdHp);
@@ -393,8 +388,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return meta.getPersistentDataContainer().has(nullTotemKey, PersistentDataType.BYTE);
     }
 
-    // ==================== СОБЫТИЯ ИГРОКОВ И ТОТЕМА ====================
-
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
@@ -469,7 +462,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        // Убиваем всех активных ботов лидера при сбитии зачарованного Totem of NULL
         List<NullBot> leaderBots = getBotsByOwner(player.getUniqueId());
         int killedBots = killBots(leaderBots);
         if (killedBots > 0) {
@@ -479,11 +471,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         sendMsg(player, "totem-triggered-leader", "{count}", String.valueOf(killedCount));
     }
 
-    // ==================== СОБЫТИЯ БОЕВОЙ СИСТЕМЫ БОТОВ ====================
-
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onLeaderCombat(EntityDamageByEntityEvent event) {
-        // 1. Лидер ударил цель -> все боты атакуют цель
         if (event.getDamager() instanceof Player attacker && isStrictLeaderPlayer(attacker)) {
             if (event.getEntity() instanceof LivingEntity victim && !victim.equals(attacker)) {
                 if (isProtectedNullEntity(victim)) {
@@ -494,7 +483,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        // 2. Кто-то ударил лидера (в ближнем бою или снарядом) -> все боты атакуют нападавшего
         if (event.getEntity() instanceof Player victim && isStrictLeaderPlayer(victim)) {
             Entity damager = event.getDamager();
             if (damager instanceof Projectile proj && proj.getShooter() instanceof LivingEntity shooter) {
@@ -554,8 +542,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             );
         }
     }
-
-    // ==================== ОБРАБОТКА КОМАНД ====================
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
@@ -875,8 +861,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return true;
     }
 
-    // ==================== ЛОГИКА КОМАНД И ИИ БОТОВ ====================
-
     private boolean handleBotCommand(Player leader, String[] args) {
         if (args.length < 2) {
             sendMsg(leader, "bot-usage");
@@ -1080,7 +1064,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             double z = center.getZ() + Math.sin(angle) * baseRadius;
             Location spawnLoc = new Location(world, x, center.getY(), z, center.getYaw(), 0f);
 
-            LivingEntity bot = spawnPlayerLikeBot(world, spawnLoc);
+            LivingEntity bot = spawnMannequinBot(world, spawnLoc);
             if (bot != null) {
                 setupBotEntity(bot, leader.getUniqueId());
                 activeBots.put(bot.getUniqueId(), new NullBot(bot.getUniqueId(), leader.getUniqueId(), goldenApplesPerBot));
@@ -1094,14 +1078,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return spawnedCount;
     }
 
-    private LivingEntity spawnPlayerLikeBot(World world, Location loc) {
+    private LivingEntity spawnMannequinBot(World world, Location loc) {
         try {
             Entity spawned = world.spawnEntity(loc, EntityType.MANNEQUIN);
             if (spawned instanceof LivingEntity living) {
                 return living;
             }
-        } catch (IllegalArgumentException ignored) {
-            // Fallback если сущность недоступна в сборке
+        } catch (IllegalArgumentException | NoSuchFieldError ignored) {
         }
         return null;
     }
@@ -1120,13 +1103,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         AttributeInstance maxHp = bot.getAttribute(Attribute.MAX_HEALTH);
         if (maxHp != null) {
-            maxHp.setBaseValue(20.0); // 10 сердец = 20 HP
+            maxHp.setBaseValue(20.0);
             bot.setHealth(20.0);
         }
 
         AttributeInstance speed = bot.getAttribute(Attribute.MOVEMENT_SPEED);
         if (speed != null) {
-            speed.setBaseValue(0.30);
+            speed.setBaseValue(0.32);
         }
 
         bot.getPersistentDataContainer().set(botOwnerKey, PersistentDataType.STRING, ownerId.toString());
@@ -1185,6 +1168,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 continue;
             }
 
+            bot.setSilent(true);
             if (!bot.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
                 bot.addPotionEffect(new PotionEffect(
                         PotionEffectType.INVISIBILITY,
@@ -1196,7 +1180,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 ));
             }
 
-            // Ест золотое яблоко из запаса (6 стаков), если здоровье < 7 сердец (< 14.0 HP)
             if (bot.getHealth() < botHealThresholdHp && data.goldenApples > 0) {
                 consumeGoldenApple(bot, data);
             }
@@ -1255,7 +1238,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Location botLoc = bot.getLocation();
         Location targetLoc = target.getLocation();
 
-        // Поворачиваем взгляд бота к цели
         Vector toTarget = targetLoc.toVector().subtract(botLoc.toVector());
         if (toTarget.lengthSquared() > 0.0001) {
             Location lookAt = botLoc.clone().setDirection(toTarget);
@@ -1265,18 +1247,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         double distSq = botLoc.distanceSquared(targetLoc);
         long now = System.currentTimeMillis();
 
-        // PvP-стиль: если есть щит — поднимаем щит между ударами или когда цель близко и перезарядка удара идёт
         boolean hasShield = savedBotShield != null && savedBotShield.getType() == Material.SHIELD;
-        if (hasShield) {
-            boolean shouldRaiseShield = (now - data.lastAttackMs > 320L) && distSq <= 25.0;
-            data.blockingShield = shouldRaiseShield;
-        } else {
-            data.blockingShield = false;
-        }
+        data.blockingShield = hasShield && (now - data.lastAttackMs > 300L) && distSq <= 25.0;
 
         if (distSq > MELEE_HIT_RANGE_SQ) {
             moveBotToward(bot, targetLoc, 0.34);
         } else {
+            stopHorizontalVelocity(bot);
             if (now - data.lastAttackMs >= 650L) {
                 data.lastAttackMs = now;
                 data.blockingShield = false;
@@ -1319,7 +1296,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        int rowSize = 4; // 4 бота в шеренге
+        int rowSize = 4;
         int row = idx / rowSize;
         int col = idx % rowSize;
         double centeredCol = col - (rowSize - 1) / 2.0;
@@ -1338,16 +1315,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         formationPos.setYaw(leaderLoc.getYaw());
 
         double distSq = bot.getLocation().distanceSquared(formationPos);
-        if (distSq > 1600.0) { // > 40 блоков — телепорт в строй
+        if (distSq > 1600.0) {
             bot.teleport(formationPos);
         } else if (distSq > 0.45) {
-            // Идёт позади и останавливается на своей точке строя, не толкая лидера сзади
             moveBotToward(bot, formationPos, 0.28);
             bot.setRotation(leaderLoc.getYaw(), 0f);
         } else {
-            // Стоит на месте в строю позади лидера, когда лидер остановился
-            Vector vel = bot.getVelocity();
-            bot.setVelocity(new Vector(0.0, vel.getY(), 0.0));
+            stopHorizontalVelocity(bot);
             bot.setRotation(leaderLoc.getYaw(), 0f);
         }
     }
@@ -1359,8 +1333,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         double horizDistSq = delta.lengthSquared();
         if (horizDistSq < 0.04) {
-            Vector vel = bot.getVelocity();
-            bot.setVelocity(new Vector(0.0, vel.getY(), 0.0));
+            stopHorizontalVelocity(bot);
             return;
         }
 
@@ -1371,6 +1344,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             currentVy = 0.42;
         }
         bot.setVelocity(new Vector(dir.getX(), currentVy, dir.getZ()));
+    }
+
+    private void stopHorizontalVelocity(LivingEntity bot) {
+        Vector vel = bot.getVelocity();
+        bot.setVelocity(new Vector(0.0, vel.getY(), 0.0));
     }
 
     private void assignTargetToLeaderBots(UUID leaderId, LivingEntity target) {
@@ -1463,8 +1441,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             this.goldenApples = goldenApples;
         }
     }
-
-    // ==================== АВТОДОПОЛНЕНИЕ (TAB COMPLETE) ====================
 
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
