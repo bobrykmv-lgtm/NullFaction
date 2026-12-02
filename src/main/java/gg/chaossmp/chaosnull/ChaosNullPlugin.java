@@ -15,6 +15,7 @@ import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -35,6 +36,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.server.ServerListPingEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -48,6 +50,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -66,7 +69,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private static final String DEFAULT_STAGED_KEY = "__default__";
     private static final long FIVE_MINUTES_TICKS = 5L * 60L * 20L;
-    private static final double AGGRO_RANGE_SQ = 28.0 * 28.0;
+    private static final double AGGRO_RANGE_SQ = 36.0 * 36.0;
     private static final double MELEE_HIT_RANGE_SQ = 2.8 * 2.8;
     private static final int MIN_BOTS = 0;
     private static final int ABSOLUTE_MAX_BOTS = 10000;
@@ -461,6 +464,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return null;
     }
 
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void onServerListPing(ServerListPingEvent event) {
+        int botCount = activeBots.size();
+        if (botCount <= 0) {
+            return;
+        }
+        try {
+            Method setNumPlayers = event.getClass().getMethod("setNumPlayers", int.class);
+            setNumPlayers.invoke(event, event.getNumPlayers() + botCount);
+        } catch (Throwable ignored) {
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
@@ -552,10 +568,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         if (attacker instanceof Player pAttacker && isStrictLeaderPlayer(pAttacker)) {
+            if (!victim.getUniqueId().equals(pAttacker.getUniqueId()) && !isProtectedNullEntity(victim, pAttacker.getUniqueId())) {
+                stoppedBotOwners.remove(pAttacker.getUniqueId());
+                assignTargetToLeaderBots(pAttacker.getUniqueId(), victim);
+            }
             return;
         }
 
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
+            if (attacker != null && !attacker.getUniqueId().equals(pVictim.getUniqueId())
+                    && !isProtectedNullEntity(attacker, pVictim.getUniqueId())) {
+                stoppedBotOwners.remove(pVictim.getUniqueId());
+                assignTargetToLeaderBots(pVictim.getUniqueId(), attacker);
+            }
             return;
         }
 
@@ -1212,7 +1237,25 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         };
     }
 
+    private double resolveGroundY(World world, double x, double z, double referenceY) {
+        int bx = Location.locToBlock(x);
+        int bz = Location.locToBlock(z);
+        int startY = Math.min(world.getMaxHeight() - 1, Math.max(world.getMinHeight(), Location.locToBlock(referenceY) + 2));
+        int minY = Math.max(world.getMinHeight(), startY - 24);
+
+        for (int y = startY; y >= minY; y--) {
+            Block block = world.getBlockAt(bx, y, bz);
+            if (!block.isPassable() && !block.isLiquid()) {
+                return y + 1.0;
+            }
+        }
+
+        int highest = world.getHighestBlockYAt(bx, bz);
+        return highest + 1.0;
+    }
+
     private Location computeSquareSlotLocation(Location leaderLoc, int index, int totalCount) {
+        World world = leaderLoc.getWorld();
         int side = Math.max(1, (int) Math.ceil(Math.sqrt(totalCount)));
         int row = index / side;
         int col = index % side;
@@ -1225,7 +1268,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Location slot = leaderLoc.clone()
                 .add(back.multiply(formationBackDistance + row * formationRowSpacing))
                 .add(right.multiply(centeredCol * formationColSpacing));
-        slot.setY(leaderLoc.getY());
+
+        double groundY = world != null
+                ? resolveGroundY(world, slot.getX(), slot.getZ(), leaderLoc.getY())
+                : leaderLoc.getY();
+        slot.setY(groundY);
         return slot;
     }
 
@@ -1407,6 +1454,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
 
                 if (owner == null || !owner.isOnline() || owner.isDead()) {
+                    data.currentTargetId = null;
                     bot.setAI(false);
                     continue;
                 }
@@ -1450,7 +1498,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return null;
         }
         Entity targetEntity = Bukkit.getEntity(data.currentTargetId);
-        if (!(targetEntity instanceof LivingEntity living) || !living.isValid() || living.isDead()) {
+        if (!(targetEntity instanceof LivingEntity living) || !living.isValid() || living.isDead() || living.getHealth() <= 0.0) {
             return null;
         }
         if (living.getUniqueId().equals(data.ownerId) || isProtectedNullEntity(living, data.ownerId)
@@ -1464,7 +1512,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     }
 
     private void attackTargetPvpStyle(Zombie bot, LivingEntity target, NullBot data) {
-        if (target.getUniqueId().equals(data.ownerId) || isProtectedNullEntity(target, data.ownerId)) {
+        if (target.isDead() || target.getHealth() <= 0.0 || target.getUniqueId().equals(data.ownerId)
+                || isProtectedNullEntity(target, data.ownerId)) {
             data.currentTargetId = null;
             bot.setAI(false);
             bot.setVelocity(new Vector(0, 0, 0));
