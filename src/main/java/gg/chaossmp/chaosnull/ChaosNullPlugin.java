@@ -69,8 +69,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final double AGGRO_RANGE_SQ = 28.0 * 28.0;
     private static final double MELEE_HIT_RANGE_SQ = 2.8 * 2.8;
     private static final int MIN_BOTS = 0;
-    private static final int ABSOLUTE_MAX_BOTS = 1000;
-    private static final double BOT_MAX_HP = 10.0;
+    private static final int ABSOLUTE_MAX_BOTS = 10000;
+    private static final double BOT_MAX_HP = 20.0;
+    private static final long GOLDEN_APPLE_COOLDOWN_MS = 10_000L;
 
     private final MiniMessage mm = MiniMessage.miniMessage();
     private final Set<String> nullMembers = new HashSet<>();
@@ -82,6 +83,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
     private final Map<UUID, NullBot> activeBots = new HashMap<>();
+    private final Set<UUID> stoppedBotOwners = new HashSet<>();
     private final Map<UUID, ItemStack[]> stagedBotArmor = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotSword = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotShield = new HashMap<>();
@@ -91,11 +93,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private int maxBotsPerSpawn = ABSOLUTE_MAX_BOTS;
     private int goldenApplesPerBot = 384;
-    private double botHealThresholdHp = 7.0;
-    private int formationRowSize = 4;
-    private double formationBackDistance = 2.0;
-    private double formationRowSpacing = 1.35;
-    private double formationColSpacing = 1.35;
+    private double botHealThresholdHp = 14.0;
+    private double formationBackDistance = 2.2;
+    private double formationColSpacing = 1.25;
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
@@ -195,12 +195,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int configuredMax = getConfig().getInt("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
         maxBotsPerSpawn = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredMax));
         goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 384));
-        botHealThresholdHp = getConfig().getDouble("bot-config.heal-threshold-hp", 7.0);
+        botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 14.0)));
 
-        formationRowSize = Math.max(1, getConfig().getInt("bot-config.formation.row-size", 4));
-        formationBackDistance = Math.max(0.5, getConfig().getDouble("bot-config.formation.back-distance", 2.0));
-        formationRowSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.row-spacing", 1.35));
-        formationColSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.col-spacing", 1.35));
+        formationBackDistance = Math.max(0.5, getConfig().getDouble("bot-config.formation.back-distance", 2.2));
+        formationColSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.col-spacing", 1.25));
 
         savedBotArmor = new ItemStack[4];
         ConfigurationSection botArmorSec = getConfig().getConfigurationSection("bot-config.armor");
@@ -221,9 +219,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Collections.sort(sortedMembers);
         getConfig().set("members", sortedMembers);
 
-        getConfig().set("starter-shulker", savedStarterShulker != null ? savedStarterShulker.clone() : null);
+        if (savedStarterShulker != null) {
+            getConfig().set("starter-shulker", savedStarterShulker.clone());
+        } else {
+            getConfig().set("starter-shulker", null);
+        }
 
-        getConfig().set("groups", null);
         for (String group : definedGroups) {
             getConfig().set("groups." + group + ".created", true);
             ItemStack shulker = groupShulkers.get(group);
@@ -232,7 +233,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        getConfig().set("user-groups", null);
         for (Map.Entry<String, String> entry : userGroups.entrySet()) {
             if (definedGroups.contains(entry.getValue())) {
                 getConfig().set("user-groups." + entry.getKey(), entry.getValue());
@@ -243,9 +243,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("bot-config.max-bots", maxBotsPerSpawn);
         getConfig().set("bot-config.golden-apples-per-bot", goldenApplesPerBot);
         getConfig().set("bot-config.heal-threshold-hp", botHealThresholdHp);
-        getConfig().set("bot-config.formation.row-size", formationRowSize);
         getConfig().set("bot-config.formation.back-distance", formationBackDistance);
-        getConfig().set("bot-config.formation.row-spacing", formationRowSpacing);
         getConfig().set("bot-config.formation.col-spacing", formationColSpacing);
         getConfig().set("bot-config.armor.helmet", cloneOrNull(savedBotArmor[0]));
         getConfig().set("bot-config.armor.chestplate", cloneOrNull(savedBotArmor[1]));
@@ -371,13 +369,21 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         sender.sendMessage(mm.deserialize("<dark_purple>[NULL] <gray>" + text));
     }
 
-    private void broadcastBotLeft(Zombie bot) {
+    private String getBotNick(Zombie bot) {
         String nick = bot.customName() != null
                 ? PlainTextComponentSerializer.plainText().serialize(bot.customName())
                 : "NULL_Bot";
-        if (nick.isBlank()) {
-            nick = "NULL_Bot";
-        }
+        return nick.isBlank() ? "NULL_Bot" : nick;
+    }
+
+    private void broadcastBotJoined(Zombie bot) {
+        String nick = getBotNick(bot);
+        Bukkit.broadcast(Component.text(nick + " зашёл в игру", NamedTextColor.YELLOW));
+    }
+
+    private void broadcastBotDiedAndLeft(Zombie bot) {
+        String nick = getBotNick(bot);
+        Bukkit.broadcast(Component.text(nick + " Умер", NamedTextColor.YELLOW));
         Bukkit.broadcast(Component.text(nick + " вышел с игры", NamedTextColor.YELLOW));
     }
 
@@ -541,6 +547,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (attacker instanceof Player pAttacker && isStrictLeaderPlayer(pAttacker)) {
             if (!victim.equals(pAttacker) && !isProtectedNullEntity(victim)) {
+                stoppedBotOwners.remove(pAttacker.getUniqueId());
                 assignTargetToLeaderBots(pAttacker.getUniqueId(), victim);
             }
             return;
@@ -548,6 +555,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
             if (attacker != null && !attacker.equals(pVictim) && !isProtectedNullEntity(attacker)) {
+                stoppedBotOwners.remove(pVictim.getUniqueId());
                 assignTargetToLeaderBots(pVictim.getUniqueId(), attacker);
             }
             return;
@@ -557,6 +565,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (attacker != null && !attacker.equals(allyPlayer) && !isProtectedNullEntity(attacker)) {
                 UUID ownerId = resolveOwnerForAlly(allyPlayer);
                 if (ownerId != null) {
+                    stoppedBotOwners.remove(ownerId);
                     assignTargetToLeaderBots(ownerId, attacker);
                 }
             }
@@ -566,6 +575,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         NullBot victimBot = activeBots.get(victim.getUniqueId());
         if (victimBot != null) {
             if (attacker != null && !attacker.equals(victim) && !isProtectedNullEntity(attacker)) {
+                stoppedBotOwners.remove(victimBot.ownerId);
                 assignTargetToLeaderBots(victimBot.ownerId, attacker);
             }
         }
@@ -737,11 +747,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
                     if (DEFAULT_STAGED_KEY.equals(bufferKey)) {
                         savedStarterShulker = null;
-                        saveData();
+                        getConfig().set("starter-shulker", null);
+                        saveConfig();
                         sendMsg(leaderPlayer, "shulker-cleared");
                     } else {
                         groupShulkers.remove(bufferKey);
-                        saveData();
+                        getConfig().set("groups." + bufferKey + ".shulker", null);
+                        saveConfig();
                         sendMsg(leaderPlayer, "shulker-cleared-group", "{group}", bufferKey);
                     }
                 }
@@ -810,7 +822,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
                 groupShulkers.remove(groupName);
                 userGroups.entrySet().removeIf(entry -> entry.getValue().equals(groupName));
-                saveData();
+                getConfig().set("groups." + groupName, null);
+                for (Map.Entry<String, String> entry : userGroups.entrySet()) {
+                    getConfig().set("user-groups." + entry.getKey(), entry.getValue());
+                }
+                saveConfig();
                 sendMsg(sender, "group-deleted", "{group}", groupName);
             }
 
@@ -883,6 +899,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return true;
                 }
                 userGroups.remove(lower);
+                getConfig().set("user-groups." + lower, null);
                 saveData();
 
                 Player onlineTarget = Bukkit.getPlayerExact(targetName);
@@ -969,16 +986,33 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         UUID uuid = leader.getUniqueId();
 
         switch (action) {
+            case "stops" -> {
+                if (stoppedBotOwners.contains(uuid)) {
+                    stoppedBotOwners.remove(uuid);
+                    sendBotDirect(leader, "<green>Боти знову активні та слідують за вами.");
+                } else {
+                    stoppedBotOwners.add(uuid);
+                    for (NullBot botData : getBotsByOwner(uuid)) {
+                        botData.currentTargetId = null;
+                        Entity e = Bukkit.getEntity(botData.botId);
+                        if (e instanceof LivingEntity living) {
+                            stopHorizontalVelocity(living);
+                        }
+                    }
+                    sendBotDirect(leader, "<yellow>Боти зупинені.");
+                }
+            }
+
             case "add" -> {
                 if (args.length < 3) {
-                    sendBotDirect(leader, "Использование: <white>/chaosnull bot add <0..1000>");
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot add <0..10000>");
                     return true;
                 }
                 int count;
                 try {
                     count = Integer.parseInt(args[2]);
                 } catch (NumberFormatException ex) {
-                    sendBotDirect(leader, "<red>Укажите целое число ботов от <white>0 <red>до <white>1000<red>.");
+                    sendBotDirect(leader, "<red>Укажите целое число ботов от <white>0 <red>до <white>10000<red>.");
                     return true;
                 }
                 int effectiveMax = Math.min(maxBotsPerSpawn, ABSOLUTE_MAX_BOTS);
@@ -992,6 +1026,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     sendMsg(leader, "bot-cleared", "{count}", String.valueOf(removed));
                     return true;
                 }
+                stoppedBotOwners.remove(uuid);
                 int spawned = spawnBotsAllAtOnce(leader, count);
                 sendMsg(leader, "bot-spawned", "{count}", String.valueOf(spawned));
             }
@@ -1171,6 +1206,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Zombie bot = spawnBotBody(world, spawnLoc, leader.getUniqueId());
             if (bot != null) {
                 activeBots.put(bot.getUniqueId(), new NullBot(bot.getUniqueId(), leader.getUniqueId(), goldenApplesPerBot));
+                broadcastBotJoined(bot);
                 spawnedCount++;
             }
         }
@@ -1281,6 +1317,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
+        long now = System.currentTimeMillis();
+
         for (UUID botId : new ArrayList<>(activeBots.keySet())) {
             NullBot data = activeBots.get(botId);
             if (data == null) {
@@ -1308,8 +1346,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     ));
                 }
 
-                if (bot.getHealth() < botHealThresholdHp && data.goldenApples > 0) {
-                    consumeGoldenApple(bot, data);
+                if (bot.getHealth() < botHealThresholdHp
+                        && data.goldenApples > 0
+                        && (now - data.lastEatMs >= GOLDEN_APPLE_COOLDOWN_MS)) {
+                    consumeGoldenApple(bot, data, now);
+                }
+
+                if (stoppedBotOwners.contains(data.ownerId)) {
+                    data.currentTargetId = null;
+                    data.blockingShield = false;
+                    stopHorizontalVelocity(bot);
+                    continue;
                 }
 
                 Player owner = Bukkit.getPlayer(data.ownerId);
@@ -1324,7 +1371,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 } else {
                     data.currentTargetId = null;
                     data.blockingShield = false;
-                    followOwnerInRows(bot, owner, data);
+                    followOwnerBehind(bot, owner, data);
                 }
             } catch (Throwable t) {
                 getLogger().warning("Помилка в tickBots для бота " + botId + ": " + t.getMessage());
@@ -1332,8 +1379,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    private void consumeGoldenApple(LivingEntity bot, NullBot data) {
+    private void consumeGoldenApple(LivingEntity bot, NullBot data, long now) {
         data.goldenApples--;
+        data.lastEatMs = now;
         double maxHp = BOT_MAX_HP;
         AttributeInstance attr = bot.getAttribute(Attribute.MAX_HEALTH);
         if (attr != null) {
@@ -1345,7 +1393,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         Location loc = bot.getLocation().add(0, 1.2, 0);
         bot.getWorld().playSound(loc, Sound.ENTITY_GENERIC_EAT, 0.9f, 1.0f);
-        bot.getWorld().spawnParticle(Particle.ITEM, loc, 10, 0.2, 0.2, 0.2, 0.03, new ItemStack(Material.GOLDEN_APPLE));
+        bot.getWorld().spawnParticle(Particle.ITEM, loc, 8, 0.2, 0.2, 0.2, 0.03, new ItemStack(Material.GOLDEN_APPLE));
     }
 
     private LivingEntity resolveValidTarget(LivingEntity bot, NullBot data) {
@@ -1423,7 +1471,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return dot > 0.88;
     }
 
-    private void followOwnerInRows(Zombie bot, Player owner, NullBot data) {
+    private void followOwnerBehind(Zombie bot, Player owner, NullBot data) {
         Location leaderLoc = owner.getLocation();
         if (!bot.getWorld().equals(leaderLoc.getWorld())) {
             bot.teleport(leaderLoc);
@@ -1449,11 +1497,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        int rowSize = formationRowSize;
-        int row = idx / rowSize;
-        int colInRow = idx % rowSize;
-        int remainingInRow = Math.min(rowSize, squad.size() - row * rowSize);
-        double centeredCol = colInRow - (remainingInRow - 1) / 2.0;
+        double centeredIndex = idx - (squad.size() - 1) / 2.0;
 
         Vector forward = leaderLoc.getDirection().setY(0.0);
         if (forward.lengthSquared() < 0.0001) {
@@ -1464,11 +1508,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Vector back = forward.clone().multiply(-1.0);
         Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
 
-        double distBack = formationBackDistance + row * formationRowSpacing;
-        double sideOffset = centeredCol * formationColSpacing;
+        double sideOffset = centeredIndex * formationColSpacing;
 
         Location formationPos = leaderLoc.clone()
-                .add(back.multiply(distBack))
+                .add(back.multiply(formationBackDistance))
                 .add(right.multiply(sideOffset));
         formationPos.setY(leaderLoc.getY());
 
@@ -1538,7 +1581,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (e != null && e.isValid()) {
                 if (e instanceof Zombie zombie) {
                     dropBotArmor(zombie);
-                    broadcastBotLeft(zombie);
+                    broadcastBotDiedAndLeft(zombie);
                 }
                 if (list.size() <= 128) {
                     e.getWorld().spawnParticle(Particle.POOF, e.getLocation().add(0, 1.0, 0), 8, 0.2, 0.25, 0.2, 0.03);
@@ -1558,7 +1601,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (e instanceof LivingEntity living && living.isValid() && !living.isDead()) {
                 if (living instanceof Zombie zombie) {
                     dropBotArmor(zombie);
-                    broadcastBotLeft(zombie);
+                    broadcastBotDiedAndLeft(zombie);
                 }
                 if (list.size() <= 128) {
                     living.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, living.getLocation().add(0, 1.0, 0), 14, 0.25, 0.4, 0.25, 0.04);
@@ -1603,6 +1646,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         final UUID botId;
         final UUID ownerId;
         int goldenApples;
+        long lastEatMs;
         UUID currentTargetId;
         long lastAttackMs;
         boolean blockingShield;
@@ -1641,7 +1685,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             String prefix = args[1].toLowerCase(Locale.ROOT);
 
             if (sub.equals("bot") && isStrictLeaderPlayer(sender)) {
-                return List.of("add", "armor", "sword", "shield", "clear").stream()
+                return List.of("add", "armor", "sword", "shield", "clear", "stops").stream()
                         .filter(s -> s.startsWith(prefix))
                         .toList();
             }
