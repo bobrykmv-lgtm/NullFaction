@@ -8,19 +8,34 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
 import org.bukkit.Tag;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
+import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -29,12 +44,15 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,12 +60,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
 
     private static final String DEFAULT_STAGED_KEY = "__default__";
     private static final long FIVE_MINUTES_TICKS = 5L * 60L * 20L;
+    private static final double AGGRO_RANGE_SQ = 28.0 * 28.0;
+    private static final double MELEE_HIT_RANGE_SQ = 2.6 * 2.6;
 
     private final MiniMessage mm = MiniMessage.miniMessage();
     private final Set<String> nullMembers = new HashSet<>();
@@ -55,10 +76,23 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<String, ItemStack> groupShulkers = new LinkedHashMap<>();
     private final Map<String, String> userGroups = new HashMap<>();
     private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
+    private final NamespacedKey botOwnerKey = new NamespacedKey(this, "null_bot_owner");
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
+
+    // Хранилище ботов и шаблонов их снаряжения
+    private final Map<UUID, NullBot> activeBots = new HashMap<>();
+    private final Map<UUID, ItemStack[]> stagedBotArmor = new HashMap<>();
+    private final Map<UUID, ItemStack> stagedBotSword = new HashMap<>();
+    private ItemStack[] savedBotArmor = new ItemStack[4]; // [helmet, chestplate, leggings, boots]
+    private ItemStack savedBotSword = null;
+
+    private int maxBotsPerSpawn = 64;
+    private int goldenApplesPerBot = 384; // 6 стаков
+    private double botHealThresholdHp = 14.0; // < 7 сердец из 10
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
+    private BukkitTask botAiTask;
 
     @Override
     public void onEnable() {
@@ -88,12 +122,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }, FIVE_MINUTES_TICKS, FIVE_MINUTES_TICKS);
 
+        // ИИ-цикл ботов NULL (каждые 5 тиков = 0.25 сек)
+        this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 5L, 5L);
+
         getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
                 + ", участников: " + nullMembers.size());
     }
 
     @Override
     public void onDisable() {
+        if (botAiTask != null) {
+            botAiTask.cancel();
+            botAiTask = null;
+        }
+        removeBots(new ArrayList<>(activeBots.values()));
         saveData();
     }
 
@@ -144,6 +186,21 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
         }
+
+        // Загрузка параметров и экипировки ботов
+        maxBotsPerSpawn = Math.max(1, getConfig().getInt("bot-config.max-bots", 64));
+        goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 384));
+        botHealThresholdHp = getConfig().getDouble("bot-config.heal-threshold-hp", 14.0);
+
+        savedBotArmor = new ItemStack[4];
+        ConfigurationSection botArmorSec = getConfig().getConfigurationSection("bot-config.armor");
+        if (botArmorSec != null) {
+            savedBotArmor[0] = cloneOrNull(botArmorSec.getItemStack("helmet"));
+            savedBotArmor[1] = cloneOrNull(botArmorSec.getItemStack("chestplate"));
+            savedBotArmor[2] = cloneOrNull(botArmorSec.getItemStack("leggings"));
+            savedBotArmor[3] = cloneOrNull(botArmorSec.getItemStack("boots"));
+        }
+        savedBotSword = cloneOrNull(getConfig().getItemStack("bot-config.sword"));
     }
 
     private void saveData() {
@@ -170,6 +227,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 getConfig().set("user-groups." + entry.getKey(), entry.getValue());
             }
         }
+
+        // Сохранение параметров и экипировки ботов
+        getConfig().set("bot-config.max-bots", maxBotsPerSpawn);
+        getConfig().set("bot-config.golden-apples-per-bot", goldenApplesPerBot);
+        getConfig().set("bot-config.heal-threshold-hp", botHealThresholdHp);
+        getConfig().set("bot-config.armor.helmet", cloneOrNull(savedBotArmor[0]));
+        getConfig().set("bot-config.armor.chestplate", cloneOrNull(savedBotArmor[1]));
+        getConfig().set("bot-config.armor.leggings", cloneOrNull(savedBotArmor[2]));
+        getConfig().set("bot-config.armor.boots", cloneOrNull(savedBotArmor[3]));
+        getConfig().set("bot-config.sword", cloneOrNull(savedBotSword));
 
         saveConfig();
     }
@@ -204,6 +271,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private boolean isNullMember(Player player) {
         return nullMembers.contains(player.getName().toLowerCase(Locale.ROOT));
+    }
+
+    private boolean isProtectedNullEntity(LivingEntity entity) {
+        if (activeBots.containsKey(entity.getUniqueId())) {
+            return true;
+        }
+        if (entity instanceof Player player) {
+            return isNullMember(player) || isLeader(player);
+        }
+        return false;
     }
 
     private boolean hasLeader() {
@@ -274,6 +351,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         sender.sendMessage(mm.deserialize(raw));
     }
 
+    private void sendBotDirect(CommandSender sender, String text) {
+        sender.sendMessage(mm.deserialize("<dark_purple>[NULL] <gray>" + text));
+    }
+
     private ItemStack createNullTotem() {
         ItemStack totem = new ItemStack(Material.TOTEM_OF_UNDYING, 1);
         ItemMeta meta = totem.getItemMeta();
@@ -306,6 +387,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
         return meta.getPersistentDataContainer().has(nullTotemKey, PersistentDataType.BYTE);
     }
+
+    // ==================== СОБЫТИЯ ИГРОКОВ И ТОТЕМА ====================
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
@@ -381,8 +464,93 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
+        // Убиваем всех активных ботов лидера при сбитии зачарованного Totem of NULL
+        List<NullBot> leaderBots = getBotsByOwner(player.getUniqueId());
+        int killedBots = killBots(leaderBots);
+        if (killedBots > 0) {
+            sendMsg(player, "bot-totem-killed", "{count}", String.valueOf(killedBots));
+        }
+
         sendMsg(player, "totem-triggered-leader", "{count}", String.valueOf(killedCount));
     }
+
+    // ==================== СОБЫТИЯ БОЕВОЙ СИСТЕМЫ БОТОВ ====================
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onLeaderCombat(EntityDamageByEntityEvent event) {
+        // 1. Лидер ударил цель -> все боты атакуют цель
+        if (event.getDamager() instanceof Player attacker && isStrictLeaderPlayer(attacker)) {
+            if (event.getEntity() instanceof LivingEntity victim && !victim.equals(attacker)) {
+                if (isProtectedNullEntity(victim)) {
+                    return;
+                }
+                assignTargetToLeaderBots(attacker.getUniqueId(), victim);
+            }
+            return;
+        }
+
+        // 2. Кто-то ударил лидера (в ближнем бою или снарядом) -> все боты атакуют нападавшего
+        if (event.getEntity() instanceof Player victim && isStrictLeaderPlayer(victim)) {
+            Entity damager = event.getDamager();
+            if (damager instanceof Projectile proj && proj.getShooter() instanceof LivingEntity shooter) {
+                damager = shooter;
+            }
+            if (damager instanceof LivingEntity attacker && !attacker.equals(victim)) {
+                if (isProtectedNullEntity(attacker)) {
+                    return;
+                }
+                assignTargetToLeaderBots(victim.getUniqueId(), attacker);
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBotTarget(EntityTargetEvent event) {
+        if (!activeBots.containsKey(event.getEntity().getUniqueId())) {
+            return;
+        }
+        if (event.getTarget() instanceof LivingEntity living && isProtectedNullEntity(living)) {
+            event.setCancelled(true);
+            event.setTarget(null);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBotFriendlyFire(EntityDamageByEntityEvent event) {
+        boolean damagerIsBot = activeBots.containsKey(event.getDamager().getUniqueId());
+        boolean victimIsBot = activeBots.containsKey(event.getEntity().getUniqueId());
+
+        if (damagerIsBot && event.getEntity() instanceof LivingEntity victim && isProtectedNullEntity(victim)) {
+            event.setCancelled(true);
+        } else if (victimIsBot && event.getDamager() instanceof LivingEntity damager && isProtectedNullEntity(damager)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onBotDeath(EntityDeathEvent event) {
+        if (activeBots.remove(event.getEntity().getUniqueId()) != null) {
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+        }
+    }
+
+    @EventHandler
+    public void onBotDamageEffect(EntityDamageEvent event) {
+        if (activeBots.containsKey(event.getEntity().getUniqueId())) {
+            event.getEntity().getWorld().spawnParticle(
+                    Particle.SMOKE,
+                    event.getEntity().getLocation().add(0, 1.0, 0),
+                    6,
+                    0.2,
+                    0.2,
+                    0.2,
+                    0.02
+            );
+        }
+    }
+
+    // ==================== ОБРАБОТКА КОМАНД ====================
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
@@ -397,6 +565,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
+
+        if (sub.equals("bot")) {
+            if (!isStrictLeaderPlayer(sender)) {
+                sendMsg(sender, "leader-only");
+                return true;
+            }
+            return handleBotCommand((Player) sender, args);
+        }
 
         if (sub.equals("shulker")) {
             if (!isStrictLeaderPlayer(sender)) {
@@ -694,6 +870,443 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return true;
     }
 
+    // ==================== ЛОГИКА КОМАНД И ИИ БОТОВ ====================
+
+    private boolean handleBotCommand(Player leader, String[] args) {
+        if (args.length < 2) {
+            sendMsg(leader, "bot-usage");
+            return true;
+        }
+
+        String action = args[1].toLowerCase(Locale.ROOT);
+        UUID uuid = leader.getUniqueId();
+
+        switch (action) {
+            case "add" -> {
+                if (args.length < 3) {
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot add <количество>");
+                    return true;
+                }
+                int count;
+                try {
+                    count = Integer.parseInt(args[2]);
+                } catch (NumberFormatException ex) {
+                    sendBotDirect(leader, "<red>Укажите целое число ботов.");
+                    return true;
+                }
+                if (count < 1 || count > maxBotsPerSpawn) {
+                    sendBotDirect(leader, "<red>Количество должно быть от <white>1 <red>до <white>" + maxBotsPerSpawn);
+                    return true;
+                }
+                spawnBotsInCircle(leader, count);
+                sendMsg(leader, "bot-spawned", "{count}", String.valueOf(count));
+            }
+
+            case "armor" -> {
+                if (args.length < 3) {
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot armor <add|clear|safe>");
+                    return true;
+                }
+                String armorSub = args[2].toLowerCase(Locale.ROOT);
+                switch (armorSub) {
+                    case "add" -> {
+                        PlayerInventory inv = leader.getInventory();
+                        ItemStack[] worn = new ItemStack[]{
+                                cloneOrNull(inv.getHelmet()),
+                                cloneOrNull(inv.getChestplate()),
+                                cloneOrNull(inv.getLeggings()),
+                                cloneOrNull(inv.getBoots())
+                        };
+                        if (worn[0] == null && worn[1] == null && worn[2] == null && worn[3] == null) {
+                            sendBotDirect(leader, "<red>На вас не надета броня.");
+                            return true;
+                        }
+                        stagedBotArmor.put(uuid, worn);
+                        savedBotArmor = copyArmorArray(worn);
+                        sendMsg(leader, "bot-armor-staged");
+                    }
+                    case "safe", "save" -> {
+                        ItemStack[] staged = stagedBotArmor.remove(uuid);
+                        if (staged != null) {
+                            savedBotArmor = copyArmorArray(staged);
+                        }
+                        saveData();
+                        sendMsg(leader, "bot-armor-saved");
+                    }
+                    case "clear" -> {
+                        stagedBotArmor.remove(uuid);
+                        savedBotArmor = new ItemStack[4];
+                        saveData();
+                        sendMsg(leader, "bot-armor-cleared");
+                    }
+                    default -> sendBotDirect(leader, "Использование: <white>/chaosnull bot armor <add|clear|safe>");
+                }
+            }
+
+            case "sword" -> {
+                if (args.length < 3) {
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot sword <add|clear|safe>");
+                    return true;
+                }
+                String swordSub = args[2].toLowerCase(Locale.ROOT);
+                switch (swordSub) {
+                    case "add" -> {
+                        ItemStack hand = leader.getInventory().getItemInMainHand();
+                        if (hand.getType().isAir()) {
+                            sendBotDirect(leader, "<red>Возьмите меч в главную руку.");
+                            return true;
+                        }
+                        ItemStack copy = hand.clone();
+                        copy.setAmount(1);
+                        stagedBotSword.put(uuid, copy);
+                        savedBotSword = copy.clone();
+                        sendMsg(leader, "bot-sword-staged");
+                    }
+                    case "safe", "save" -> {
+                        ItemStack staged = stagedBotSword.remove(uuid);
+                        if (staged != null) {
+                            savedBotSword = staged.clone();
+                        }
+                        saveData();
+                        sendMsg(leader, "bot-sword-saved");
+                    }
+                    case "clear" -> {
+                        stagedBotSword.remove(uuid);
+                        savedBotSword = null;
+                        saveData();
+                        sendMsg(leader, "bot-sword-cleared");
+                    }
+                    default -> sendBotDirect(leader, "Использование: <white>/chaosnull bot sword <add|clear|safe>");
+                }
+            }
+
+            case "clear" -> {
+                if (args.length < 3) {
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot clear <количество|all>");
+                    return true;
+                }
+                List<NullBot> owned = getBotsByOwner(uuid);
+                if (owned.isEmpty()) {
+                    sendMsg(leader, "bot-none-active");
+                    return true;
+                }
+                if (args[2].equalsIgnoreCase("all")) {
+                    int removed = removeBots(owned);
+                    sendMsg(leader, "bot-cleared", "{count}", String.valueOf(removed));
+                    return true;
+                }
+                int count;
+                try {
+                    count = Integer.parseInt(args[2]);
+                } catch (NumberFormatException ex) {
+                    sendBotDirect(leader, "<red>Укажите число или <white>all<red>.");
+                    return true;
+                }
+                if (count < 1) {
+                    sendBotDirect(leader, "<red>Количество должно быть больше нуля.");
+                    return true;
+                }
+                int limit = Math.min(count, owned.size());
+                int removed = removeBots(new ArrayList<>(owned.subList(0, limit)));
+                sendMsg(leader, "bot-cleared", "{count}", String.valueOf(removed));
+            }
+
+            default -> sendMsg(leader, "bot-usage");
+        }
+        return true;
+    }
+
+    private void spawnBotsInCircle(Player leader, int count) {
+        Location center = leader.getLocation();
+        World world = center.getWorld();
+        if (world == null) return;
+
+        double radius = Math.max(2.5, Math.min(8.5, 2.0 + count * 0.25));
+        for (int i = 0; i < count; i++) {
+            double angle = (2.0 * Math.PI * i) / count;
+            double x = center.getX() + Math.cos(angle) * radius;
+            double z = center.getZ() + Math.sin(angle) * radius;
+            Location spawnLoc = new Location(world, x, center.getY(), z, center.getYaw(), 0f);
+
+            Zombie bot = (Zombie) world.spawnEntity(spawnLoc, EntityType.ZOMBIE);
+            setupBotEntity(bot, leader.getUniqueId());
+
+            activeBots.put(bot.getUniqueId(), new NullBot(bot.getUniqueId(), leader.getUniqueId(), goldenApplesPerBot));
+            world.spawnParticle(Particle.PORTAL, spawnLoc.clone().add(0, 1.0, 0), 16, 0.3, 0.5, 0.3, 0.05);
+        }
+        world.playSound(center, Sound.ENTITY_ENDERMAN_TELEPORT, 0.9f, 0.85f);
+    }
+
+    private void setupBotEntity(Zombie bot, UUID ownerId) {
+        bot.customName(Component.text(generateRandomBotNick()));
+        bot.setCustomNameVisible(false);
+        bot.setAdult();
+        bot.setShouldBurnInDay(false);
+        bot.setCanPickupItems(false);
+        bot.setRemoveWhenFarAway(false);
+        bot.setPersistent(true);
+
+        AttributeInstance maxHp = bot.getAttribute(Attribute.MAX_HEALTH);
+        if (maxHp != null) {
+            maxHp.setBaseValue(20.0); // 10 сердец = 20 HP
+            bot.setHealth(20.0);
+        }
+
+        AttributeInstance speed = bot.getAttribute(Attribute.MOVEMENT_SPEED);
+        if (speed != null) {
+            speed.setBaseValue(0.30);
+        }
+
+        bot.getPersistentDataContainer().set(botOwnerKey, PersistentDataType.STRING, ownerId.toString());
+        bot.addPotionEffect(new PotionEffect(
+                PotionEffectType.INVISIBILITY,
+                PotionEffect.INFINITE_DURATION,
+                0,
+                false,
+                false,
+                false
+        ));
+
+        EntityEquipment eq = bot.getEquipment();
+        if (eq != null) {
+            eq.setHelmet(cloneOrNull(savedBotArmor[0]));
+            eq.setChestplate(cloneOrNull(savedBotArmor[1]));
+            eq.setLeggings(cloneOrNull(savedBotArmor[2]));
+            eq.setBoots(cloneOrNull(savedBotArmor[3]));
+            eq.setItemInMainHand(cloneOrNull(savedBotSword));
+            eq.setItemInOffHand(null);
+
+            eq.setHelmetDropChance(0f);
+            eq.setChestplateDropChance(0f);
+            eq.setLeggingsDropChance(0f);
+            eq.setBootsDropChance(0f);
+            eq.setItemInMainHandDropChance(0f);
+            eq.setItemInOffHandDropChance(0f);
+        }
+    }
+
+    private String generateRandomBotNick() {
+        String chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        int len = ThreadLocalRandom.current().nextInt(8, 13);
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
+            sb.append(chars.charAt(ThreadLocalRandom.current().nextInt(chars.length())));
+        }
+        return sb.toString();
+    }
+
+    private void tickBots() {
+        if (activeBots.isEmpty()) {
+            return;
+        }
+
+        Iterator> it = activeBots.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, NullBot> entry = it.next();
+            NullBot data = entry.getValue();
+            Entity raw = Bukkit.getEntity(entry.getKey());
+
+            if (!(raw instanceof Zombie bot) || !bot.isValid() || bot.isDead()) {
+                it.remove();
+                continue;
+            }
+
+            if (!bot.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
+                bot.addPotionEffect(new PotionEffect(
+                        PotionEffectType.INVISIBILITY,
+                        PotionEffect.INFINITE_DURATION,
+                        0,
+                        false,
+                        false,
+                        false
+                ));
+            }
+
+            // Ест золотое яблоко из запаса (6 стаков), если здоровье < 7 сердец (< 14.0 HP)
+            if (bot.getHealth() < botHealThresholdHp && data.goldenApples > 0) {
+                consumeGoldenApple(bot, data);
+            }
+
+            Player owner = Bukkit.getPlayer(data.ownerId);
+            if (owner == null || !owner.isOnline() || owner.isDead()) {
+                continue;
+            }
+
+            LivingEntity target = resolveValidTarget(bot, data);
+            if (target != null) {
+                data.currentTargetId = target.getUniqueId();
+                attackTarget(bot, target, data);
+            } else {
+                data.currentTargetId = null;
+                followOwnerInRows(bot, owner, data);
+            }
+        }
+    }
+
+    private void consumeGoldenApple(Zombie bot, NullBot data) {
+        data.goldenApples--;
+        double maxHp = 20.0;
+        AttributeInstance attr = bot.getAttribute(Attribute.MAX_HEALTH);
+        if (attr != null) {
+            maxHp = attr.getValue();
+        }
+        bot.setHealth(Math.min(maxHp, bot.getHealth() + 6.0));
+        bot.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 100, 1, false, false, false));
+        bot.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 2400, 0, false, false, false));
+
+        Location loc = bot.getLocation().add(0, 1.2, 0);
+        bot.getWorld().playSound(loc, Sound.ENTITY_GENERIC_EAT, 0.9f, 1.0f);
+        bot.getWorld().spawnParticle(Particle.ITEM, loc, 10, 0.2, 0.2, 0.2, 0.03, new ItemStack(Material.GOLDEN_APPLE));
+    }
+
+    private LivingEntity resolveValidTarget(Zombie bot, NullBot data) {
+        if (data.currentTargetId == null) {
+            return null;
+        }
+        Entity targetEntity = Bukkit.getEntity(data.currentTargetId);
+        if (!(targetEntity instanceof LivingEntity living) || !living.isValid() || living.isDead()) {
+            return null;
+        }
+        if (isProtectedNullEntity(living) || !living.getWorld().equals(bot.getWorld())) {
+            return null;
+        }
+        if (living.getLocation().distanceSquared(bot.getLocation()) > AGGRO_RANGE_SQ) {
+            return null;
+        }
+        return living;
+    }
+
+    private void attackTarget(Zombie bot, LivingEntity target, NullBot data) {
+        bot.setTarget(target);
+        Location botLoc = bot.getLocation();
+        Location targetLoc = target.getLocation();
+
+        if (botLoc.distanceSquared(targetLoc) > MELEE_HIT_RANGE_SQ) {
+            bot.getPathfinder().moveTo(targetLoc, 1.35);
+        } else {
+            long now = System.currentTimeMillis();
+            if (now - data.lastAttackMs >= 650L) {
+                data.lastAttackMs = now;
+                bot.swingMainHand();
+                target.damage(6.0, bot);
+            }
+        }
+    }
+
+    private void followOwnerInRows(Zombie bot, Player owner, NullBot data) {
+        Location leaderLoc = owner.getLocation();
+        if (!bot.getWorld().equals(leaderLoc.getWorld())) {
+            bot.teleport(leaderLoc);
+            return;
+        }
+
+        List<NullBot> squad = getBotsByOwner(data.ownerId);
+        int idx = 0;
+        for (int i = 0; i < squad.size(); i++) {
+            if (squad.get(i).botId.equals(data.botId)) {
+                idx = i;
+                break;
+            }
+        }
+
+        int rowSize = 4; // 4 бота в шеренге
+        int row = idx / rowSize;
+        int col = idx % rowSize;
+        double centeredCol = col - (rowSize - 1) / 2.0;
+
+        double yawRad = Math.toRadians(leaderLoc.getYaw());
+        Vector back = new Vector(Math.sin(yawRad), 0, -Math.cos(yawRad)).normalize();
+        Vector right = new Vector(-Math.cos(yawRad), 0, -Math.sin(yawRad)).normalize();
+
+        double distBack = 2.5 + row * 1.6;
+        double sideOffset = centeredCol * 1.5;
+
+        Location formationPos = leaderLoc.clone()
+                .add(back.multiply(distBack))
+                .add(right.multiply(sideOffset));
+        formationPos.setYaw(leaderLoc.getYaw());
+
+        double distSq = bot.getLocation().distanceSquared(formationPos);
+        if (distSq > 1600.0) { // > 40 блоков — телепорт в строй
+            bot.teleport(formationPos);
+        } else if (distSq > 1.2) {
+            bot.getPathfinder().moveTo(formationPos, 1.2);
+        }
+    }
+
+    private void assignTargetToLeaderBots(UUID leaderId, LivingEntity target) {
+        for (NullBot botData : getBotsByOwner(leaderId)) {
+            botData.currentTargetId = target.getUniqueId();
+        }
+    }
+
+    private List<NullBot> getBotsByOwner(UUID ownerId) {
+        List<NullBot> result = new ArrayList<>();
+        for (NullBot b : activeBots.values()) {
+            if (b.ownerId.equals(ownerId)) {
+                result.add(b);
+            }
+        }
+        return result;
+    }
+
+    private int removeBots(List<NullBot> list) {
+        int removed = 0;
+        for (NullBot data : list) {
+            activeBots.remove(data.botId);
+            Entity e = Bukkit.getEntity(data.botId);
+            if (e != null && e.isValid()) {
+                e.getWorld().spawnParticle(Particle.POOF, e.getLocation().add(0, 1.0, 0), 12, 0.25, 0.3, 0.25, 0.03);
+                e.remove();
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    private int killBots(List<NullBot> list) {
+        int killed = 0;
+        for (NullBot data : list) {
+            activeBots.remove(data.botId);
+            Entity e = Bukkit.getEntity(data.botId);
+            if (e instanceof LivingEntity living && living.isValid() && !living.isDead()) {
+                living.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, living.getLocation().add(0, 1.0, 0), 20, 0.3, 0.5, 0.3, 0.05);
+                living.getWorld().playSound(living.getLocation(), Sound.ENTITY_WITHER_DEATH, 0.6f, 1.2f);
+                living.setHealth(0.0);
+                killed++;
+            }
+        }
+        return killed;
+    }
+
+    private static ItemStack cloneOrNull(ItemStack item) {
+        return (item == null || item.getType().isAir()) ? null : item.clone();
+    }
+
+    private static ItemStack[] copyArmorArray(ItemStack[] src) {
+        ItemStack[] copy = new ItemStack[4];
+        for (int i = 0; i < 4; i++) {
+            copy[i] = cloneOrNull(src[i]);
+        }
+        return copy;
+    }
+
+    private static final class NullBot {
+        final UUID botId;
+        final UUID ownerId;
+        int goldenApples;
+        UUID currentTargetId;
+        long lastAttackMs;
+
+        NullBot(UUID botId, UUID ownerId, int goldenApples) {
+            this.botId = botId;
+            this.ownerId = ownerId;
+            this.goldenApples = goldenApples;
+        }
+    }
+
+    // ==================== АВТОДОПОЛНЕНИЕ (TAB COMPLETE) ====================
+
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                       @NotNull String alias, @NotNull String[] args) {
@@ -709,6 +1322,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             if (isStrictLeaderPlayer(sender)) {
                 subs.add("shulker");
+                subs.add("bot");
             }
             return subs.stream()
                     .filter(s -> s.startsWith(prefix))
@@ -718,6 +1332,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (args.length == 2) {
             String sub = args[0].toLowerCase(Locale.ROOT);
             String prefix = args[1].toLowerCase(Locale.ROOT);
+
+            if (sub.equals("bot") && isStrictLeaderPlayer(sender)) {
+                return List.of("add", "armor", "sword", "clear").stream()
+                        .filter(s -> s.startsWith(prefix))
+                        .toList();
+            }
 
             if (sub.equals("shulker") && isStrictLeaderPlayer(sender)) {
                 return List.of("add", "safe", "clear").stream()
@@ -757,6 +1377,24 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             String sub = args[0].toLowerCase(Locale.ROOT);
             String second = args[1].toLowerCase(Locale.ROOT);
             String prefix = args[2].toLowerCase(Locale.ROOT);
+
+            if (sub.equals("bot") && isStrictLeaderPlayer(sender)) {
+                if (second.equals("armor") || second.equals("sword")) {
+                    return List.of("add", "clear", "safe").stream()
+                            .filter(s -> s.startsWith(prefix))
+                            .toList();
+                }
+                if (second.equals("clear")) {
+                    return List.of("all", "1", "5", "10").stream()
+                            .filter(s -> s.startsWith(prefix))
+                            .toList();
+                }
+                if (second.equals("add")) {
+                    return List.of("1", "4", "8", "12").stream()
+                            .filter(s -> s.startsWith(prefix))
+                            .toList();
+                }
+            }
 
             if (sub.equals("shulker") && isStrictLeaderPlayer(sender)
                     && (second.equals("add") || second.equals("safe") || second.equals("save") || second.equals("clear"))) {
