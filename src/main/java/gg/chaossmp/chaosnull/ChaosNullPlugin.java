@@ -68,7 +68,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long FIVE_MINUTES_TICKS = 5L * 60L * 20L;
     private static final double AGGRO_RANGE_SQ = 28.0 * 28.0;
     private static final double MELEE_HIT_RANGE_SQ = 2.8 * 2.8;
-    private static final int SPAWN_BATCH_SIZE = 100;
     private static final int ABSOLUTE_MAX_BOTS = 10000;
 
     private final MiniMessage mm = MiniMessage.miniMessage();
@@ -905,8 +904,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     sendBotDirect(leader, "<red>Количество должно быть от <white>1 <red>до <white>" + effectiveMax);
                     return true;
                 }
-                spawnBotsInCircle(leader, count);
-                sendMsg(leader, "bot-spawned", "{count}", String.valueOf(count));
+                int spawned = spawnBotsInCircle(leader, count);
+                sendMsg(leader, "bot-spawned", "{count}", String.valueOf(spawned));
             }
 
             case "armor" -> {
@@ -1067,59 +1066,32 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return true;
     }
 
-    private void spawnBotsInCircle(Player leader, int count) {
+    private int spawnBotsInCircle(Player leader, int count) {
         Location center = leader.getLocation();
         World world = center.getWorld();
-        if (world == null) return;
+        if (world == null) return 0;
 
-        final UUID ownerId = leader.getUniqueId();
-        final double radius = Math.max(2.5, Math.min(12.0, 2.0 + Math.sqrt(count) * 0.45));
-        final int[] spawnedSoFar = {0};
+        double baseRadius = 3.0;
+        int spawnedCount = 0;
 
-        new org.bukkit.scheduler.BukkitRunnable() {
-            @Override
-            public void run() {
-                Player currentLeader = Bukkit.getPlayer(ownerId);
-                World currentWorld = (currentLeader != null && currentLeader.isOnline())
-                        ? currentLeader.getWorld()
-                        : world;
-                Location baseCenter = (currentLeader != null && currentLeader.isOnline())
-                        ? currentLeader.getLocation()
-                        : center;
+        for (int i = 0; i < count; i++) {
+            double angle = (2.0 * Math.PI * i) / count;
+            double x = center.getX() + Math.cos(angle) * baseRadius;
+            double z = center.getZ() + Math.sin(angle) * baseRadius;
+            Location spawnLoc = new Location(world, x, center.getY(), z, center.getYaw(), 0f);
 
-                if (currentWorld == null || spawnedSoFar[0] >= count) {
-                    cancel();
-                    return;
-                }
-
-                int batchEnd = Math.min(count, spawnedSoFar[0] + SPAWN_BATCH_SIZE);
-                for (int i = spawnedSoFar[0]; i < batchEnd; i++) {
-                    double angle = (2.0 * Math.PI * i) / count;
-                    double ringRadius = radius + (i / 64) * 1.35;
-                    double x = baseCenter.getX() + Math.cos(angle) * ringRadius;
-                    double z = baseCenter.getZ() + Math.sin(angle) * ringRadius;
-                    Location spawnLoc = new Location(currentWorld, x, baseCenter.getY(), z, baseCenter.getYaw(), 0f);
-
-                    LivingEntity bot = spawnPlayerLikeBot(currentWorld, spawnLoc);
-                    if (bot != null) {
-                        setupBotEntity(bot, ownerId);
-                        activeBots.put(bot.getUniqueId(), new NullBot(bot.getUniqueId(), ownerId, goldenApplesPerBot));
-                        if (count <= 128) {
-                            currentWorld.spawnParticle(Particle.PORTAL, spawnLoc.clone().add(0, 1.0, 0), 10, 0.25, 0.4, 0.25, 0.04);
-                        }
-                    }
-                }
-
-                if (spawnedSoFar[0] == 0) {
-                    currentWorld.playSound(baseCenter, Sound.ENTITY_ENDERMAN_TELEPORT, 0.9f, 0.9f);
-                }
-
-                spawnedSoFar[0] = batchEnd;
-                if (spawnedSoFar[0] >= count) {
-                    cancel();
-                }
+            LivingEntity bot = spawnPlayerLikeBot(world, spawnLoc);
+            if (bot != null) {
+                setupBotEntity(bot, leader.getUniqueId());
+                activeBots.put(bot.getUniqueId(), new NullBot(bot.getUniqueId(), leader.getUniqueId(), goldenApplesPerBot));
+                spawnedCount++;
             }
-        }.runTaskTimer(this, 0L, 1L);
+        }
+
+        if (spawnedCount > 0) {
+            world.playSound(center, Sound.ENTITY_ENDERMAN_TELEPORT, 0.9f, 0.9f);
+        }
+        return spawnedCount;
     }
 
     private LivingEntity spawnPlayerLikeBot(World world, Location loc) {
