@@ -52,7 +52,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1100,14 +1099,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        Iterator> it = activeBots.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, NullBot> entry = it.next();
-            NullBot data = entry.getValue();
-            Entity raw = Bukkit.getEntity(entry.getKey());
+        for (UUID botId : new ArrayList<>(activeBots.keySet())) {
+            NullBot data = activeBots.get(botId);
+            if (data == null) {
+                activeBots.remove(botId);
+                continue;
+            }
 
+            Entity raw = Bukkit.getEntity(botId);
             if (!(raw instanceof Zombie bot) || !bot.isValid() || bot.isDead()) {
-                it.remove();
+                activeBots.remove(botId);
                 continue;
             }
 
