@@ -13,11 +13,16 @@ members:
 
 # Настройки и шаблоны экипировки ботов NULL (сохраняются автоматически через /chaosnull bot ...)
 bot-config:
+  min-bots: 0
   max-bots: 10000
   golden-apples-per-bot: 384
   heal-threshold-hp: 14.0
+  formation:
+    back-distance: 2.2
+    col-spacing: 1.25
   armor: {}
   sword: null
+  shield: null
 
 messages:
   no-permission: <red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>).
@@ -78,7 +83,7 @@ messages:
     шалкер фракции NULL.
   shulker-given-on-join-group: <dark_purple>[NULL] <gray>Вы зашли без вещей и получили
     стартовый шалкер группы <light_purple>{group}<gray>.
-  bot-usage: '<gray>Использование: <white>/chaosnull bot <add|armor|sword|clear>'
+  bot-usage: '<gray>Использование: <white>/chaosnull bot <add|armor|sword|shield|clear|stops>'
   bot-spawned: '<dark_purple>[NULL] <gray>Заспавнено ботов NULL по кругу: <light_purple>{count}'
   bot-cleared: '<dark_purple>[NULL] <gray>Удалено ботов NULL: <light_purple>{count}'
   bot-none-active: <gray>[NULL] Активных ботов NULL сейчас нет.
