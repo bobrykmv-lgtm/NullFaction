@@ -420,7 +420,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Bukkit.broadcast(Component.text(nick + " вышел с игры", NamedTextColor.YELLOW));
     }
 
-    // Дроп при вбивстві бота: броня, меч, яблука та павутина
     private void dropBotCombatLoot(Zombie bot, NullBot data) {
         Location loc = bot.getLocation();
         World world = loc.getWorld();
@@ -636,7 +635,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        // Якщо атакували лідера — реагують тільки ті боти, які НЕ зупинені командою /chaosnull bot stops
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
             UUID ownerId = pVictim.getUniqueId();
             if (canBotAttackEntity(attacker, ownerId)) {
@@ -645,7 +643,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        // Якщо атакували союзника NULL — реагують тільки незупинені боти
         if (victim instanceof Player allyPlayer && isNullMember(allyPlayer)) {
             UUID ownerId = resolveOwnerForAlly(allyPlayer);
             if (ownerId != null && canBotAttackEntity(attacker, ownerId)) {
@@ -654,7 +651,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        // Якщо вдарили самого бота — якщо він не стоїть у stops, він та інші активні боти вступають в бій
         NullBot victimBot = activeBots.get(victim.getUniqueId());
         if (victimBot != null && !victimBot.isStopped() && canBotAttackEntity(attacker, victimBot.ownerId)) {
             victimBot.currentTargetId = attacker.getUniqueId();
@@ -729,7 +725,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // Реальне зношення міцності броні бота при отриманні урону
     private void damageBotArmorDurability(Zombie bot, double rawDamage) {
         EntityEquipment eq = bot.getEquipment();
         if (eq == null) return;
@@ -775,7 +770,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // Перевірка, чи впала міцність хоча б однієї частини броні нижче 25%
     private boolean hasLowArmorDurability(Zombie bot) {
         EntityEquipment eq = bot.getEquipment();
         if (eq == null) return false;
@@ -801,7 +795,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return false;
     }
 
-    // Бот кидає під себе пузирьки з опитом для починки броні
     private void throwXpBottleAtFeet(Zombie bot, NullBot data, long now) {
         if (data.xpBottles <= 0 || (now - data.lastXpThrowMs < XP_REPAIR_COOLDOWN_MS)) {
             return;
@@ -825,7 +818,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             ));
         }
 
-        // Відновлюємо міцність броні (імітація Mending від досвіду під ногами)
         EntityEquipment eq = bot.getEquipment();
         if (eq != null) {
             ItemStack[] armor = new ItemStack[]{
@@ -1715,7 +1707,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
                 Player owner = Bukkit.getPlayer(data.ownerId);
 
-                // Якщо бот залишений у групі (/chaosnull bot stops) — він просто стоїть і навіть не реагує на атаки
                 if (data.isStopped()) {
                     cancelAppleEating(bot, data);
                     data.currentTargetId = null;
@@ -1735,12 +1726,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     continue;
                 }
 
-                // Починка броні пузирьками з опитом, коли залишається мало процентів міцності
                 if (hasLowArmorDurability(bot)) {
                     throwXpBottleAtFeet(bot, data, now);
                 }
 
-                // Швидке перемикання на найближчу загрозу не з NULL
                 LivingEntity quickSwitchTarget = findQuickSwitchTarget(bot, data);
                 if (quickSwitchTarget != null) {
                     data.currentTargetId = quickSwitchTarget.getUniqueId();
@@ -1749,7 +1738,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 LivingEntity target = resolveValidTarget(bot, data);
                 LivingEntity incomingMacer = findIncomingMacer(bot, data.ownerId);
 
-                // 1. Анти-мейс
                 if (incomingMacer != null) {
                     cancelAppleEating(bot, data);
                     data.state = BotBehaviorState.EVADE_MACE;
@@ -1758,7 +1746,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     continue;
                 }
 
-                // 2. Критичне HP (< 4.0): відбігаємо й їмо яблуко в руці
                 if (bot.getHealth() < CRITICAL_HP && data.goldenApples > 0) {
                     data.state = BotBehaviorState.HEAL_RETREAT;
                     bot.setAI(false);
@@ -1766,13 +1753,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     continue;
                 }
 
-                // 3. Доїдаємо яблуко в руці
                 if (data.eatingApple && data.goldenApples > 0) {
                     processAppleEating(bot, target, data, now);
                     continue;
                 }
 
-                // 4. Бойова логіка зі стилями PvP (Комбо / Крити)
                 if (target != null && canBotAttackEntity(target, data.ownerId)) {
                     data.currentTargetId = target.getUniqueId();
                     data.state = BotBehaviorState.COMBAT;
@@ -1788,6 +1773,23 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 getLogger().warning("Помилка в tickBots для бота " + botId + ": " + t.getMessage());
             }
         }
+    }
+
+    private LivingEntity resolveValidTarget(LivingEntity bot, NullBot data) {
+        if (data.currentTargetId == null) {
+            return null;
+        }
+        Entity targetEntity = Bukkit.getEntity(data.currentTargetId);
+        if (!(targetEntity instanceof LivingEntity living) || !canBotAttackEntity(living, data.ownerId)) {
+            return null;
+        }
+        if (!living.getWorld().equals(bot.getWorld())) {
+            return null;
+        }
+        if (living.getLocation().distanceSquared(bot.getLocation()) > AGGRO_RANGE_SQ) {
+            return null;
+        }
+        return living;
     }
 
     private LivingEntity findQuickSwitchTarget(LivingEntity bot, NullBot data) {
@@ -1957,7 +1959,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         data.previousMainHand = null;
     }
 
-    // Вибір стилю PvP залежно від ситуації: КРИТИ чи ЖОРСТКЕ КОМБО
     private PvpStyle choosePvpStyle(Zombie bot, LivingEntity target, NullBot data) {
         boolean targetInWeb = target.getLocation().getBlock().getType() == Material.COBWEB;
         boolean targetLowHp = target.getHealth() <= 8.0;
@@ -1977,7 +1978,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        // Якщо трохи програємо в бою — ставимо павутину і відтягуємось похілятись
         boolean losingFight = bot.getHealth() < LOSING_HP_THRESHOLD
                 || (now - data.lastDamageTakenMs < 1_500L && bot.getHealth() < botHealThresholdHp);
 
@@ -2012,7 +2012,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         double vy = bot.getVelocity().getY();
 
         if (style == PvpStyle.CRITS) {
-            // Стиль КРИТІВ: стрибаємо, щоб бити в фазі падіння з посиленим критом
             if (distSq <= 14.0 && bot.isOnGround() && (now - data.lastJumpMs >= 680L)) {
                 data.lastJumpMs = now;
                 vy = 0.42;
@@ -2040,13 +2039,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
         } else {
-            // Стиль ЖОРСТКОГО КОМБО: швидкі стрейфи, W-tap / S-tap підкидання цілі, утримання дистанції комбо
             if (distSq > MELEE_HIT_RANGE_SQ) {
                 Vector move = horizDir.clone().multiply(0.38).add(strafeDir.clone().multiply(strafeSign * 0.18));
                 move.normalize().multiply(0.39);
                 bot.setVelocity(new Vector(move.getX(), vy, move.getZ()));
             } else {
-                // Якщо надто близько (< 1.8 блоку) — робимо S-tap назад, щоб ворог не міг дістати у відповідь
                 double forwardPush = distSq < 3.2 ? -0.14 : 0.12;
                 Vector comboMove = horizDir.clone().multiply(forwardPush).add(strafeDir.clone().multiply(strafeSign * 0.26));
                 bot.setVelocity(new Vector(comboMove.getX(), vy, comboMove.getZ()));
@@ -2057,7 +2054,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     bot.swingMainHand();
                     target.damage(calculateSwordDamage(), bot);
 
-                    // Контрольований комбо-імпульс вгору і назад
                     Vector kb = horizDir.clone().multiply(0.34).setY(0.28);
                     target.setVelocity(kb);
                     target.getWorld().spawnParticle(Particle.SWEEP_ATTACK, target.getLocation().add(0, 1.0, 0), 1, 0, 0, 0, 0);
@@ -2203,7 +2199,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // Призначаємо ціль ТІЛЬКИ активним (не зупиненим) ботам
     private void assignTargetToActiveLeaderBots(UUID leaderId, LivingEntity target) {
         if (!canBotAttackEntity(target, leaderId)) {
             return;
@@ -2226,7 +2221,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return result;
     }
 
-    // Видалення ботів командою: броня НЕ падає
     private int removeBotsSilently(List<NullBot> list) {
         int removed = 0;
         for (NullBot data : list) {
@@ -2248,7 +2242,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return removed;
     }
 
-    // Примусове вбивство ботів (наприклад, через тотем лідера): лут випадає
     private int killBots(List<NullBot> list) {
         int killed = 0;
         for (NullBot data : list) {
