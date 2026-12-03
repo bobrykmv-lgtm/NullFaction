@@ -1209,6 +1209,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     if (e instanceof Zombie z) {
                         cancelAppleEating(z, botData);
                         z.setAI(false);
+                        z.setTarget(null);
                         z.setCollidable(false);
                         z.setVelocity(new Vector(0, 0, 0));
                         lookDirectlyAtOwner(z, leader);
@@ -1599,6 +1600,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             bot.setPersistent(true);
             bot.setInvulnerable(false);
             bot.setAI(false);
+            bot.setTarget(null);
             bot.setCollidable(false);
         } catch (Throwable ignored) {
         }
@@ -1692,6 +1694,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 cleanupExpiredCobweb(data, now);
 
                 bot.setSilent(true);
+                bot.setAI(false);
+                bot.setTarget(null);
                 bot.setInvulnerable(false);
                 bot.setCollidable(false);
                 if (!bot.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
@@ -1712,6 +1716,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     data.currentTargetId = null;
                     data.state = BotBehaviorState.MANUAL_STOP;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     bot.setVelocity(new Vector(0, 0, 0));
                     if (owner != null && owner.isOnline() && owner.getWorld().equals(bot.getWorld())) {
                         lookDirectlyAtOwner(bot, owner);
@@ -1723,6 +1728,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     cancelAppleEating(bot, data);
                     data.currentTargetId = null;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     continue;
                 }
 
@@ -1737,6 +1743,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     cancelAppleEating(bot, data);
                     data.state = BotBehaviorState.EVADE_MACE;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     evadeMacer(bot, incomingMacer, data);
                     continue;
                 }
@@ -1744,6 +1751,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (bot.getHealth() < CRITICAL_HP && data.goldenApples > 0) {
                     data.state = BotBehaviorState.HEAL_RETREAT;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     retreatAndEatApple(bot, target, data, now);
                     continue;
                 }
@@ -1757,11 +1765,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     data.currentTargetId = target.getUniqueId();
                     data.state = BotBehaviorState.COMBAT;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     playerStyleCombat(bot, target, data, now);
                 } else {
                     cancelAppleEating(bot, data);
                     data.currentTargetId = null;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     followOwnerInNeatRows(bot, owner, data);
                 }
             } catch (Throwable t) {
@@ -2091,14 +2101,28 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return dmg;
     }
 
-    private void lookDirectlyAtOwner(Zombie bot, Player owner) {
-        Location botEye = bot.getLocation().add(0, 1.6, 0);
-        Location ownerTarget = owner.getEyeLocation();
-        Vector dir = ownerTarget.toVector().subtract(botEye.toVector());
-        if (dir.lengthSquared() > 0.0001) {
-            Location lookLoc = bot.getLocation().clone().setDirection(dir);
-            bot.setRotation(lookLoc.getYaw(), lookLoc.getPitch());
+    private float computeYawToOwner(Location fromLoc, Player owner) {
+        Location eye = fromLoc.clone().add(0, 1.6, 0);
+        Vector dir = owner.getEyeLocation().toVector().subtract(eye.toVector());
+        if (dir.lengthSquared() < 0.0001) {
+            return fromLoc.getYaw();
         }
+        return Location.normalizeYaw((float) Math.toDegrees(Math.atan2(-dir.getX(), dir.getZ())));
+    }
+
+    private float computePitchToOwner(Location fromLoc, Player owner) {
+        Location eye = fromLoc.clone().add(0, 1.6, 0);
+        Vector dir = owner.getEyeLocation().toVector().subtract(eye.toVector());
+        double horiz = Math.hypot(dir.getX(), dir.getZ());
+        if (dir.lengthSquared() < 0.0001) {
+            return fromLoc.getPitch();
+        }
+        return (float) Math.toDegrees(Math.atan2(-dir.getY(), horiz));
+    }
+
+    private void lookDirectlyAtOwner(Zombie bot, Player owner) {
+        Location loc = bot.getLocation();
+        bot.setRotation(computeYawToOwner(loc, owner), computePitchToOwner(loc, owner));
     }
 
     private void followOwnerInNeatRows(Zombie bot, Player owner, NullBot data) {
@@ -2107,8 +2131,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (!world.equals(leaderLoc.getWorld())) {
             Location safeDest = computeSquareSlotLocation(leaderLoc, 0, 1);
+            safeDest.setYaw(computeYawToOwner(safeDest, owner));
+            safeDest.setPitch(computePitchToOwner(safeDest, owner));
             bot.teleport(safeDest);
-            lookDirectlyAtOwner(bot, owner);
             data.state = BotBehaviorState.FOLLOW;
             return;
         }
@@ -2130,24 +2155,30 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         double horizDistSq = dx * dx + dz * dz;
 
         if (horizDistSq > 900.0 || Math.abs(squarePos.getY() - bot.getLocation().getY()) > 12.0) {
+            squarePos.setYaw(computeYawToOwner(squarePos, owner));
+            squarePos.setPitch(computePitchToOwner(squarePos, owner));
             bot.teleport(squarePos);
-            lookDirectlyAtOwner(bot, owner);
         } else if (horizDistSq > 0.09) {
             double len = Math.sqrt(horizDistSq);
             double moveStep = Math.min(len, 0.70);
             double nextX = bot.getLocation().getX() + (dx / len) * moveStep;
             double nextZ = bot.getLocation().getZ() + (dz / len) * moveStep;
             double targetY = resolveGroundY(world, nextX, nextZ, Math.max(bot.getLocation().getY(), squarePos.getY()));
-            bot.teleport(new Location(world, nextX, targetY, nextZ));
-            lookDirectlyAtOwner(bot, owner);
+            Location nextPos = new Location(world, nextX, targetY, nextZ);
+            nextPos.setYaw(computeYawToOwner(nextPos, owner));
+            nextPos.setPitch(computePitchToOwner(nextPos, owner));
+            bot.teleport(nextPos);
         } else {
             double finalY = resolveGroundY(world, squarePos.getX(), squarePos.getZ(), squarePos.getY());
             Location finalPos = new Location(world, squarePos.getX(), finalY, squarePos.getZ());
+            finalPos.setYaw(computeYawToOwner(finalPos, owner));
+            finalPos.setPitch(computePitchToOwner(finalPos, owner));
             if (bot.getLocation().distanceSquared(finalPos) > 0.0025) {
                 bot.teleport(finalPos);
+            } else {
+                lookDirectlyAtOwner(bot, owner);
             }
             bot.setVelocity(new Vector(0, 0, 0));
-            lookDirectlyAtOwner(bot, owner);
         }
     }
 
