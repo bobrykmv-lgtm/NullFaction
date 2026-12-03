@@ -5,6 +5,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -16,6 +17,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.Orientable;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -35,13 +37,19 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.server.ServerListPingEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.trim.ArmorTrim;
+import org.bukkit.inventory.meta.trim.TrimMaterial;
+import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
@@ -51,9 +59,11 @@ import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -64,7 +74,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
@@ -79,6 +92,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
     private static final long APPLE_TICK_EFFECT_MS = 350L;
     private static final long COBWEB_COOLDOWN_MS = 3_500L;
+    private static final long PORTAL_TELEPORT_COOLDOWN_MS = 2_500L;
+    private static final long QUEUED_STEP_DURATION_MS = 3_500L;
+    private static final int NETHER_ROOF_BEDROCK_Y = 128;
+    private static final int NETHER_ROOF_PORTAL_BASE_Y = 127;
+
+    private static final Pattern MATH_PATTERN = Pattern.compile("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*([+\\-*/])\\s*(-?\\d+(?:\\.\\d+)?)\\s*$");
+    private static final Pattern ROWS_PATTERN = Pattern.compile("(?:в|у|in)\\s*(\\d+|один|одна|два|две|три|четыре|пять|один|два|три|чотири|п'ять|one|two|three|four|five)\\s*(?:ряд|ряда|рядов|рядів|rows?|row)");
 
     private final MiniMessage mm = MiniMessage.miniMessage();
     private final Set<String> nullMembers = new HashSet<>();
@@ -94,6 +114,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<UUID, ItemStack[]> stagedBotArmor = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotSword = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotShield = new HashMap<>();
+    private final List<PortalLink> linkedPortals = new ArrayList<>();
+    private final Map<UUID, Long> portalCooldowns = new ConcurrentHashMap<>();
+
     private ItemStack[] savedBotArmor = new ItemStack[4];
     private ItemStack savedBotSword = null;
     private ItemStack savedBotShield = null;
@@ -105,6 +128,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private double formationBackDistance = 2.0;
     private double formationRowSpacing = 1.0;
     private double formationColSpacing = 1.0;
+    private boolean botChatEnabled = true;
+    private double botChatReplyChance = 0.75;
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
@@ -206,6 +231,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 384));
         cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 16));
         botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 16.0)));
+        botChatEnabled = getConfig().getBoolean("bot-config.chat.enabled", true);
+        botChatReplyChance = Math.max(0.0, Math.min(1.0, getConfig().getDouble("bot-config.chat.reply-chance", 0.75)));
 
         formationBackDistance = Math.max(0.5, getConfig().getDouble("bot-config.formation.back-distance", 2.0));
         formationRowSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.row-spacing", 1.0));
@@ -255,6 +282,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("bot-config.golden-apples-per-bot", goldenApplesPerBot);
         getConfig().set("bot-config.cobwebs-per-bot", cobwebsPerBot);
         getConfig().set("bot-config.heal-threshold-hp", botHealThresholdHp);
+        getConfig().set("bot-config.chat.enabled", botChatEnabled);
+        getConfig().set("bot-config.chat.reply-chance", botChatReplyChance);
         getConfig().set("bot-config.formation.back-distance", formationBackDistance);
         getConfig().set("bot-config.formation.row-spacing", formationRowSpacing);
         getConfig().set("bot-config.formation.col-spacing", formationColSpacing);
@@ -715,6 +744,461 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerChat(AsyncPlayerChatEvent event) {
+        if (!botChatEnabled || activeBots.isEmpty()) {
+            return;
+        }
+        Player speaker = event.getPlayer();
+        String message = event.getMessage();
+        if (message == null || message.isBlank()) {
+            return;
+        }
+
+        Bukkit.getScheduler().runTask(this, () -> handleChatAiInstruction(speaker, message));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerPortalMove(PlayerMoveEvent event) {
+        if (linkedPortals.isEmpty()) {
+            return;
+        }
+        if (event.getFrom().getBlockX() == event.getTo().getBlockX()
+                && event.getFrom().getBlockY() == event.getTo().getBlockY()
+                && event.getFrom().getBlockZ() == event.getTo().getBlockZ()
+                && event.getFrom().getWorld().equals(event.getTo().getWorld())) {
+            return;
+        }
+
+        Player player = event.getPlayer();
+        long now = System.currentTimeMillis();
+        Long nextAllowed = portalCooldowns.get(player.getUniqueId());
+        if (nextAllowed != null && now < nextAllowed) {
+            return;
+        }
+
+        Block blockAt = event.getTo().getBlock();
+        if (blockAt.getType() != Material.NETHER_PORTAL) {
+            return;
+        }
+
+        for (PortalLink link : linkedPortals) {
+            if (link.isNearOverworldPortal(event.getTo())) {
+                Location dest = link.netherSpawn.clone();
+                portalCooldowns.put(player.getUniqueId(), now + PORTAL_TELEPORT_COOLDOWN_MS);
+                player.teleport(dest);
+                player.playSound(dest, Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.85f);
+                sendBotDirect(player, "<light_purple>Портал перенёс вас на крышу ада (y = " + NETHER_ROOF_PORTAL_BASE_Y + ", сверху бедрок).");
+                return;
+            }
+            if (link.isNearNetherPortal(event.getTo())) {
+                Location dest = link.overworldSpawn.clone();
+                portalCooldowns.put(player.getUniqueId(), now + PORTAL_TELEPORT_COOLDOWN_MS);
+                player.teleport(dest);
+                player.playSound(dest, Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 1.0f);
+                sendBotDirect(player, "<light_purple>Портал вернул вас в верхний мир.");
+                return;
+            }
+        }
+    }
+
+    private void handleChatAiInstruction(Player speaker, String rawMessage) {
+        String trimmed = rawMessage.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        boolean isLeaderSpeaker = isStrictLeaderPlayer(speaker);
+
+        String mathResult = evaluateSimpleMath(lower);
+        if (mathResult != null && !activeBots.isEmpty()) {
+            List<NullBot> pool = isLeaderSpeaker ? getBotsByOwner(speaker.getUniqueId()) : new ArrayList<>(activeBots.values());
+            if (pool.isEmpty()) pool = new ArrayList<>(activeBots.values());
+            speakAsBot(pool.get(ThreadLocalRandom.current().nextInt(pool.size())), mathResult);
+            return;
+        }
+
+        if (isLeaderSpeaker) {
+            List<NullBot> ownedBots = getBotsByOwner(speaker.getUniqueId());
+            if (!ownedBots.isEmpty()) {
+                List<String> clauses = splitSequentialClauses(lower);
+                List<AiStep> parsedSteps = new ArrayList<>();
+                for (String clause : clauses) {
+                    AiStep step = parseClauseToStep(clause);
+                    if (step != null) {
+                        parsedSteps.add(step);
+                    }
+                }
+
+                if (!parsedSteps.isEmpty()) {
+                    long now = System.currentTimeMillis();
+                    AiStep firstStep = parsedSteps.get(0);
+                    List<AiStep> remaining = new ArrayList<>(parsedSteps.subList(1, parsedSteps.size()));
+
+                    for (NullBot bot : ownedBots) {
+                        bot.actionQueue.clear();
+                        for (AiStep rem : remaining) {
+                            bot.actionQueue.addLast(new AiStep(rem.type, rem.rowsCount, rem.targetRedstoneSilence));
+                        }
+                        bot.activeStepDeadlineMs = remaining.isEmpty() ? 0L : now + QUEUED_STEP_DURATION_MS;
+                        applyAiStepToBot(bot, speaker, firstStep, now);
+                    }
+
+                    String summary = parsedSteps.stream()
+                            .map(AiStep::describe)
+                            .collect(Collectors.joining(" -> "));
+                    speakAsBot(ownedBots.get(0), "Принято, " + speaker.getName() + "! План: " + summary + ".");
+                    return;
+                }
+            }
+        }
+
+        if (ThreadLocalRandom.current().nextDouble() <= botChatReplyChance) {
+            List<NullBot> candidates = isLeaderSpeaker
+                    ? getBotsByOwner(speaker.getUniqueId())
+                    : new ArrayList<>(activeBots.values());
+            if (candidates.isEmpty()) {
+                candidates = new ArrayList<>(activeBots.values());
+            }
+            if (!candidates.isEmpty()) {
+                NullBot chosen = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+                speakAsBot(chosen, generateAiReply(speaker, trimmed));
+            }
+        }
+    }
+
+    private List<String> splitSequentialClauses(String lower) {
+        String normalized = lower
+                .replace(" а потом ", " | ")
+                .replace(" потом ", " | ")
+                .replace(" затем ", " | ")
+                .replace(" после этого ", " | ")
+                .replace(" а потім ", " | ")
+                .replace(" потім ", " | ")
+                .replace(" then ", " | ")
+                .replace(" after that ", " | ");
+
+        String[] rawParts = normalized.split("\\|");
+        List<String> result = new ArrayList<>();
+        for (String part : rawParts) {
+            String cleaned = part.trim();
+            if (!cleaned.isEmpty()) {
+                result.add(cleaned);
+            }
+        }
+        return result;
+    }
+
+    private AiStep parseClauseToStep(String clause) {
+        boolean redstoneSilence = (containsAny(clause, "тишин", "silence")
+                && containsAny(clause, "редстоун", "redstone", "отделк", "trim"));
+
+        if (containsAny(clause, "стой", "стоп", "замри", "stop", "freeze", "halt", "стоять", "стій")) {
+            return new AiStep(AiActionType.STOP, null, false);
+        }
+
+        if (containsAny(clause, "атакуй", "атакуйте", "бей", "бейте", "убей", "убейте", "attack", "kill", "fight", "атакуйт")) {
+            return new AiStep(AiActionType.ATTACK, null, redstoneSilence);
+        }
+
+        if (containsAny(clause, "паутин", "cobweb", "web")) {
+            return new AiStep(AiActionType.COBWEB, null, false);
+        }
+
+        if (containsAny(clause, "яблок", "хиль", "лечи", "heal", "apple", "яблук")) {
+            return new AiStep(AiActionType.EAT_APPLE, null, false);
+        }
+
+        Integer rows = extractRequestedRows(clause);
+        if (rows != null || containsAny(clause, "построй", "постройтесь", "ряд", "ряды", "рядов", "иди", "пошли", "вперед", "вперёд", "за мной", "follow", "go", "start", "старт", "йди", "побудуй")) {
+            return new AiStep(AiActionType.FOLLOW_ROWS, rows, false);
+        }
+
+        return null;
+    }
+
+    private Integer extractRequestedRows(String clause) {
+        Matcher matcher = ROWS_PATTERN.matcher(clause);
+        if (!matcher.find()) {
+            return null;
+        }
+        String token = matcher.group(1).toLowerCase(Locale.ROOT);
+        return switch (token) {
+            case "1", "один", "одна", "one" -> 1;
+            case "2", "два", "две", "two" -> 2;
+            case "3", "три", "чотири", "three" -> 3;
+            case "4", "четыре", "four" -> 4;
+            case "5", "пять", "п'ять", "five" -> 5;
+            default -> {
+                try {
+                    yield Math.max(1, Math.min(20, Integer.parseInt(token)));
+                } catch (NumberFormatException ex) {
+                    yield null;
+                }
+            }
+        };
+    }
+
+    private void applyAiStepToBot(NullBot bot, Player leader, AiStep step, long now) {
+        switch (step.type) {
+            case STOP -> {
+                int gid = allocateNextStopGroupNumber(leader.getUniqueId());
+                bot.stopGroupId = gid;
+                bot.currentTargetId = null;
+                bot.desiredFormationRows = null;
+                bot.state = BotBehaviorState.MANUAL_STOP;
+                Entity e = Bukkit.getEntity(bot.botId);
+                if (e instanceof Zombie z) {
+                    cancelAppleEating(z, bot);
+                    z.setAI(false);
+                    z.setVelocity(new Vector(0, 0, 0));
+                }
+            }
+            case FOLLOW_ROWS -> {
+                bot.stopGroupId = null;
+                bot.currentTargetId = null;
+                bot.desiredFormationRows = step.rowsCount;
+                bot.forcedFollowTickUntilMs = now + 10_000L;
+                bot.state = BotBehaviorState.FOLLOW;
+            }
+            case ATTACK -> {
+                bot.stopGroupId = null;
+                bot.desiredFormationRows = null;
+                LivingEntity target = step.targetRedstoneSilence
+                        ? findTargetWithRedstoneSilenceTrim(leader)
+                        : findNearestHostileTarget(leader);
+                if (target != null) {
+                    bot.currentTargetId = target.getUniqueId();
+                    bot.state = BotBehaviorState.COMBAT;
+                }
+            }
+            case COBWEB -> {
+                Entity e = Bukkit.getEntity(bot.botId);
+                if (e instanceof Zombie z) {
+                    LivingEntity target = findNearestHostileTarget(leader);
+                    if (target == null) target = leader;
+                    placeCobwebUnderTargetOrBot(z, target, bot, now);
+                }
+            }
+            case EAT_APPLE -> {
+                if (bot.goldenApples > 0) {
+                    bot.eatingApple = true;
+                    bot.appleEatStartMs = now;
+                }
+            }
+        }
+    }
+
+    private LivingEntity findTargetWithRedstoneSilenceTrim(Player leader) {
+        LivingEntity best = null;
+        double bestDistSq = AGGRO_RANGE_SQ;
+        for (Entity entity : leader.getWorld().getNearbyEntities(leader.getLocation(), 36.0, 24.0, 36.0)) {
+            if (entity instanceof LivingEntity living
+                    && canBotAttackEntity(living, leader.getUniqueId())
+                    && hasRedstoneSilenceTrim(living)) {
+                double dSq = living.getLocation().distanceSquared(leader.getLocation());
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    best = living;
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean hasRedstoneSilenceTrim(LivingEntity entity) {
+        EntityEquipment eq = entity.getEquipment();
+        if (eq == null) return false;
+        ItemStack[] pieces = new ItemStack[]{
+                eq.getHelmet(),
+                eq.getChestplate(),
+                eq.getLeggings(),
+                eq.getBoots()
+        };
+        for (ItemStack item : pieces) {
+            if (item == null || item.getType().isAir()) continue;
+            ItemMeta meta = item.getItemMeta();
+            if (meta instanceof ArmorMeta armorMeta && armorMeta.hasTrim()) {
+                ArmorTrim trim = armorMeta.getTrim();
+                if (trim != null
+                        && trim.getPattern() == TrimPattern.SILENCE
+                        && trim.getMaterial() == TrimMaterial.REDSTONE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private String evaluateSimpleMath(String lower) {
+        Matcher matcher = MATH_PATTERN.matcher(lower);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            double a = Double.parseDouble(matcher.group(1));
+            String op = matcher.group(2);
+            double b = Double.parseDouble(matcher.group(3));
+            double res = switch (op) {
+                case "+" -> a + b;
+                case "-" -> a - b;
+                case "*" -> a * b;
+                case "/" -> b == 0.0 ? Double.NaN : a / b;
+                default -> Double.NaN;
+            };
+            if (Double.isNaN(res) || Double.isInfinite(res)) {
+                return "На ноль делить нельзя.";
+            }
+            if (Math.abs(res - Math.rint(res)) < 1e-9) {
+                return String.valueOf((long) Math.rint(res));
+            }
+            return String.format(Locale.ROOT, "%.2f", res);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private void speakAsBot(NullBot botData, String text) {
+        Entity e = Bukkit.getEntity(botData.botId);
+        String nick = (e instanceof Zombie z) ? getBotNick(z) : "NULL_Bot";
+        Bukkit.broadcast(Component.text("<" + nick + "> ", NamedTextColor.LIGHT_PURPLE)
+                .append(Component.text(text, NamedTextColor.WHITE)));
+    }
+
+    private String generateAiReply(Player speaker, String message) {
+        String trimmed = message.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+
+        if (lower.contains("привіт") || lower.contains("привет") || lower.contains("hello") || lower.contains("hi")) {
+            return "Привіт, " + speaker.getName() + "! Я на зв'язку і готовий до дій.";
+        }
+        if (lower.contains("як справи") || lower.contains("как дела") || lower.contains("how are you")) {
+            return "Система в нормі, тримаю стрій і стежу за периметром.";
+        }
+        if (lower.contains("портал") || lower.contains("portal") || lower.contains("ад") || lower.contains("nether")) {
+            return "Для порталу на верх аду використовуй /chaosnull portal.";
+        }
+        if (trimmed.endsWith("?")) {
+            return "Цікаве питання щодо \"" + shorten(trimmed, 42) + "\" — я врахував це.";
+        }
+        return "Зрозумів тебе, " + speaker.getName() + ": \"" + shorten(trimmed, 48) + "\".";
+    }
+
+    private String shorten(String text, int maxLen) {
+        if (text.length() <= maxLen) return text;
+        return text.substring(0, maxLen - 1) + "…";
+    }
+
+    private boolean containsAny(String text, String... tokens) {
+        for (String token : tokens) {
+            if (text.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private LivingEntity findNearestHostileTarget(Player leader) {
+        LivingEntity best = null;
+        double bestDistSq = AGGRO_RANGE_SQ;
+        for (Entity entity : leader.getWorld().getNearbyEntities(leader.getLocation(), 36.0, 24.0, 36.0)) {
+            if (entity instanceof LivingEntity living && canBotAttackEntity(living, leader.getUniqueId())) {
+                double dSq = living.getLocation().distanceSquared(leader.getLocation());
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    best = living;
+                }
+            }
+        }
+        return best;
+    }
+
+    private PortalLink createPortalPairInFrontOfPlayer(Player player) {
+        Location baseLoc = player.getLocation().clone();
+        World overworld = baseLoc.getWorld();
+        if (overworld == null) {
+            return null;
+        }
+
+        Vector forward = getCardinalForward(baseLoc.getYaw());
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        Location portalOrigin = baseLoc.clone().add(forward.clone().multiply(3.0));
+        portalOrigin.setY(resolveGroundY(overworld, portalOrigin.getX(), portalOrigin.getZ(), baseLoc.getY()));
+
+        buildNetherPortalStructure(overworld, portalOrigin, forward, right, false);
+        Location overworldSpawn = portalOrigin.clone().add(forward.clone().multiply(1.5));
+        overworldSpawn.setY(portalOrigin.getY() + 0.2);
+
+        World netherWorld = Bukkit.getWorld(overworld.getName() + "_nether");
+        if (netherWorld == null) {
+            netherWorld = Bukkit.getWorlds().stream()
+                    .filter(w -> w.getEnvironment() == World.Environment.NETHER)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        Location netherSpawn = null;
+        if (netherWorld != null) {
+            int nx = Location.locToBlock(portalOrigin.getX() / 8.0);
+            int nz = Location.locToBlock(portalOrigin.getZ() / 8.0);
+            Location netherPortalOrigin = new Location(netherWorld, nx + 0.5, NETHER_ROOF_PORTAL_BASE_Y, nz + 0.5);
+            buildNetherPortalStructure(netherWorld, netherPortalOrigin, forward, right, true);
+            netherSpawn = netherPortalOrigin.clone().add(forward.clone().multiply(1.5));
+            netherSpawn.setY(NETHER_ROOF_PORTAL_BASE_Y + 0.2);
+        }
+
+        PortalLink link = new PortalLink(overworldSpawn, netherSpawn);
+        linkedPortals.add(link);
+        overworld.playSound(portalOrigin, Sound.BLOCK_PORTAL_TRIGGER, 1.0f, 1.0f);
+        return link;
+    }
+
+    private void buildNetherPortalStructure(World world, Location origin, Vector forward, Vector right, boolean roofBedrock) {
+        int bx = origin.getBlockX();
+        int by = origin.getBlockY();
+        int bz = origin.getBlockZ();
+
+        int dx = (int) Math.round(right.getX());
+        int dz = (int) Math.round(right.getZ());
+        if (dx == 0 && dz == 0) {
+            dx = 1;
+        }
+
+        for (int h = 0; h <= 4; h++) {
+            for (int w = -1; w <= 2; w++) {
+                int x = bx + dx * w;
+                int y = by + h;
+                int z = bz + dz * w;
+
+                boolean isBorder = (w == -1 || w == 2 || h == 0 || h == 4);
+                boolean isTopCap = (h == 4);
+                Block block = world.getBlockAt(x, y, z);
+
+                if (isTopCap && roofBedrock) {
+                    block.setType(Material.BEDROCK, false);
+                } else if (isBorder) {
+                    block.setType(Material.OBSIDIAN, false);
+                } else {
+                    block.setType(Material.NETHER_PORTAL, false);
+                    if (block.getBlockData() instanceof Orientable orientable) {
+                        orientable.setAxis(dx != 0 ? Axis.X : Axis.Z);
+                        block.setBlockData(orientable, false);
+                    }
+                }
+            }
+        }
+
+        if (roofBedrock) {
+            for (int w = -2; w <= 3; w++) {
+                for (int d = -1; d <= 1; d++) {
+                    int x = bx + dx * w + (int) Math.round(forward.getX()) * d;
+                    int z = bz + dz * w + (int) Math.round(forward.getZ()) * d;
+                    Block ceiling = world.getBlockAt(x, NETHER_ROOF_BEDROCK_Y, z);
+                    if (ceiling.getType() != Material.BEDROCK) {
+                        ceiling.setType(Material.BEDROCK, false);
+                    }
+                }
+            }
+        }
+    }
+
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
@@ -739,6 +1223,29 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
+
+        if (sub.equals("portal")) {
+            if (!(sender instanceof Player player)) {
+                sendBotDirect(sender, "<red>Команду <white>/chaosnull portal <red>может выполнить только игрок.");
+                return true;
+            }
+            if (!canUseGeneralCommands(player)) {
+                sendMsg(player, "no-permission");
+                return true;
+            }
+            PortalLink created = createPortalPairInFrontOfPlayer(player);
+            if (created == null) {
+                sendBotDirect(player, "<red>Не удалось создать портал.");
+                return true;
+            }
+            if (created.netherSpawn != null) {
+                sendBotDirect(player, "<light_purple>Портал создан! Ведёт на крышу ада (y = "
+                        + NETHER_ROOF_PORTAL_BASE_Y + ", сверху бедрок на y = " + NETHER_ROOF_BEDROCK_Y + ").");
+            } else {
+                sendBotDirect(player, "<yellow>Портал в текущем мире создан, но мир ада (_nether) не найден на сервере.");
+            }
+            return true;
+        }
 
         if (sub.equals("bot")) {
             if (!isStrictLeaderPlayer(sender)) {
@@ -1389,12 +1896,21 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return highest + 1.0;
     }
 
-    private Location computeSquareSlotLocation(Location leaderLoc, int index, int totalCount) {
+    private Location computeSlotLocation(Location leaderLoc, int index, int totalCount, Integer explicitRows) {
         World world = leaderLoc.getWorld();
-        int side = Math.max(1, (int) Math.ceil(Math.sqrt(totalCount)));
-        int row = index / side;
-        int col = index % side;
-        double centeredCol = col - (side - 1) / 2.0;
+        int rows;
+        int cols;
+        if (explicitRows != null && explicitRows >= 1) {
+            rows = Math.min(explicitRows, Math.max(1, totalCount));
+            cols = Math.max(1, (int) Math.ceil((double) totalCount / rows));
+        } else {
+            cols = Math.max(1, (int) Math.ceil(Math.sqrt(totalCount)));
+            rows = Math.max(1, (int) Math.ceil((double) totalCount / cols));
+        }
+
+        int row = (explicitRows != null && explicitRows >= 1) ? (index % rows) : (index / cols);
+        int col = (explicitRows != null && explicitRows >= 1) ? (index / rows) : (index % cols);
+        double centeredCol = col - (cols - 1) / 2.0;
 
         Vector forward = getCardinalForward(leaderLoc.getYaw());
         Vector back = forward.clone().multiply(-1.0);
@@ -1422,7 +1938,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int spawnedCount = 0;
 
         for (int i = 0; i < count; i++) {
-            Location spawnLoc = computeSquareSlotLocation(center, existingCount + i, totalAfter);
+            Location spawnLoc = computeSlotLocation(center, existingCount + i, totalAfter, null);
             Zombie bot = spawnBotBody(world, spawnLoc, leader.getUniqueId());
             if (bot != null) {
                 lookDirectlyAtOwner(bot, leader);
@@ -1579,6 +2095,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
                 Player owner = Bukkit.getPlayer(data.ownerId);
 
+                if (!data.actionQueue.isEmpty() && now >= data.activeStepDeadlineMs && owner != null && owner.isOnline()) {
+                    AiStep next = data.actionQueue.pollFirst();
+                    if (next != null) {
+                        data.activeStepDeadlineMs = data.actionQueue.isEmpty() ? 0L : now + QUEUED_STEP_DURATION_MS;
+                        applyAiStepToBot(data, owner, next, now);
+                    }
+                }
+
                 if (data.isStopped()) {
                     cancelAppleEating(bot, data);
                     data.currentTargetId = null;
@@ -1616,7 +2140,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 } else {
                     data.currentTargetId = null;
                     bot.setAI(false);
-                    followOwnerInNeatRows(bot, owner, data);
+                    followOwnerInNeatRows(bot, owner, data, now);
                 }
             } catch (Throwable t) {
                 getLogger().warning("Ошибка в tickBots для бота " + botId + ": " + t.getMessage());
@@ -1840,7 +2364,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    private void followOwnerInNeatRows(Zombie bot, Player owner, NullBot data) {
+    private void followOwnerInNeatRows(Zombie bot, Player owner, NullBot data, long now) {
         Location leaderLoc = owner.getLocation();
         if (!bot.getWorld().equals(leaderLoc.getWorld())) {
             bot.teleport(leaderLoc);
@@ -1851,7 +2375,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         List<NullBot> squad = getActiveUnstoppedBotsByOwner(data.ownerId);
 
-        if (isAnyBotWatchedByOwner(owner, squad)) {
+        boolean forcedFollow = now < data.forcedFollowTickUntilMs;
+        if (!forcedFollow && isAnyBotWatchedByOwner(owner, squad)) {
             data.state = BotBehaviorState.WATCH_STOP;
             bot.setVelocity(new Vector(0, 0, 0));
             lookDirectlyAtOwner(bot, owner);
@@ -1868,7 +2393,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        Location squarePos = computeSquareSlotLocation(leaderLoc, idx, Math.max(1, squad.size()));
+        Location squarePos = computeSlotLocation(leaderLoc, idx, Math.max(1, squad.size()), data.desiredFormationRows);
         double distSq = bot.getLocation().distanceSquared(squarePos);
 
         if (distSq > 900.0) {
@@ -2009,6 +2534,60 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return copy;
     }
 
+    private enum AiActionType {
+        STOP,
+        FOLLOW_ROWS,
+        ATTACK,
+        COBWEB,
+        EAT_APPLE
+    }
+
+    private static final class AiStep {
+        final AiActionType type;
+        final Integer rowsCount;
+        final boolean targetRedstoneSilence;
+
+        AiStep(AiActionType type, Integer rowsCount, boolean targetRedstoneSilence) {
+            this.type = type;
+            this.rowsCount = rowsCount;
+            this.targetRedstoneSilence = targetRedstoneSilence;
+        }
+
+        String describe() {
+            return switch (type) {
+                case STOP -> "стоп";
+                case FOLLOW_ROWS -> rowsCount != null ? "строй в " + rowsCount + " ряд(а)" : "следование";
+                case ATTACK -> targetRedstoneSilence ? "атака (редстоун-тишина)" : "атака";
+                case COBWEB -> "паутина";
+                case EAT_APPLE -> "золотое яблоко";
+            };
+        }
+    }
+
+    private static final class PortalLink {
+        final Location overworldSpawn;
+        final Location netherSpawn;
+
+        PortalLink(Location overworldSpawn, Location netherSpawn) {
+            this.overworldSpawn = overworldSpawn;
+            this.netherSpawn = netherSpawn;
+        }
+
+        boolean isNearOverworldPortal(Location loc) {
+            return overworldSpawn != null
+                    && overworldSpawn.getWorld() != null
+                    && overworldSpawn.getWorld().equals(loc.getWorld())
+                    && overworldSpawn.distanceSquared(loc) <= 16.0;
+        }
+
+        boolean isNearNetherPortal(Location loc) {
+            return netherSpawn != null
+                    && netherSpawn.getWorld() != null
+                    && netherSpawn.getWorld().equals(loc.getWorld())
+                    && netherSpawn.distanceSquared(loc) <= 16.0;
+        }
+    }
+
     private enum BotBehaviorState {
         FOLLOW,
         WATCH_STOP,
@@ -2022,6 +2601,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int goldenApples;
         int cobwebs;
         Integer stopGroupId;
+        Integer desiredFormationRows;
+        long forcedFollowTickUntilMs;
+        final Deque<AiStep> actionQueue = new ArrayDeque<>();
+        long activeStepDeadlineMs;
 
         boolean eatingApple;
         long appleEatStartMs;
@@ -2057,7 +2640,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            List<String> subs = new ArrayList<>(List.of("add", "off", "tp", "totem", "list", "creategroup", "deletegroup", "group"));
+            List<String> subs = new ArrayList<>(List.of("add", "off", "tp", "totem", "list", "creategroup", "deletegroup", "group", "portal"));
             if (canManageLeader(sender)) {
                 subs.add("leader");
             }
