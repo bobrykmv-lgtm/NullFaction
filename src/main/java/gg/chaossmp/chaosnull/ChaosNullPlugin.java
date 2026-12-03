@@ -1502,7 +1502,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private double resolveGroundY(World world, double x, double z, double referenceY) {
         int bx = Location.locToBlock(x);
         int bz = Location.locToBlock(z);
-        int startY = Math.min(world.getMaxHeight() - 1, Math.max(world.getMinHeight(), Location.locToBlock(referenceY) + 2));
+        int startY = Math.min(world.getMaxHeight() - 1, Math.max(world.getMinHeight(), Location.locToBlock(referenceY) + 3));
         int minY = Math.max(world.getMinHeight(), startY - 24);
 
         for (int y = startY; y >= minY; y--) {
@@ -2149,14 +2149,34 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private void followOwnerInNeatRows(Zombie bot, Player owner, NullBot data) {
         Location leaderLoc = owner.getLocation();
-        if (!bot.getWorld().equals(leaderLoc.getWorld())) {
-            bot.teleport(leaderLoc);
+        World world = bot.getWorld();
+
+        if (!world.equals(leaderLoc.getWorld())) {
+            Location safeDest = computeSquareSlotLocation(leaderLoc, 0, 1);
+            bot.teleport(safeDest);
             lookDirectlyAtOwner(bot, owner);
             data.state = BotBehaviorState.FOLLOW;
             return;
         }
 
         List<NullBot> squad = getActiveUnstoppedBotsByOwner(data.ownerId);
+        int idx = 0;
+        for (int i = 0; i < squad.size(); i++) {
+            if (squad.get(i).botId.equals(data.botId)) {
+                idx = i;
+                break;
+            }
+        }
+
+        Location squarePos = computeSquareSlotLocation(leaderLoc, idx, Math.max(1, squad.size()));
+
+        // Завжди вирівнюємо висоту по землі біля поточного положення, щоб бот «вставав» на блоки/сходинки
+        double currentGroundY = resolveGroundY(world, bot.getLocation().getX(), bot.getLocation().getZ(), bot.getLocation().getY());
+        if (Math.abs(bot.getLocation().getY() - currentGroundY) > 0.15 && bot.getLocation().getY() > currentGroundY) {
+            Location snapped = bot.getLocation().clone();
+            snapped.setY(currentGroundY);
+            bot.teleport(snapped);
+        }
 
         if (isAnyBotWatchedByOwner(owner, squad)) {
             data.state = BotBehaviorState.WATCH_STOP;
@@ -2167,32 +2187,30 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         data.state = BotBehaviorState.FOLLOW;
 
-        int idx = 0;
-        for (int i = 0; i < squad.size(); i++) {
-            if (squad.get(i).botId.equals(data.botId)) {
-                idx = i;
-                break;
-            }
-        }
+        double dx = squarePos.getX() - bot.getLocation().getX();
+        double dz = squarePos.getZ() - bot.getLocation().getZ();
+        double horizDistSq = dx * dx + dz * dz;
 
-        Location squarePos = computeSquareSlotLocation(leaderLoc, idx, squad.size());
-        double distSq = bot.getLocation().distanceSquared(squarePos);
-
-        if (distSq > 900.0) {
+        if (horizDistSq > 900.0 || Math.abs(squarePos.getY() - bot.getLocation().getY()) > 12.0) {
             bot.teleport(squarePos);
             lookDirectlyAtOwner(bot, owner);
-        } else if (distSq > 0.16) {
-            Vector step = squarePos.toVector().subtract(bot.getLocation().toVector());
+        } else if (horizDistSq > 0.09) {
+            Vector step = new Vector(dx, 0, dz);
             double len = step.length();
             if (len > 0.001) {
-                double moveStep = Math.min(len, 0.55);
-                Location nextPos = bot.getLocation().add(step.multiply(moveStep / len));
+                double moveStep = Math.min(len, 0.65);
+                double nextX = bot.getLocation().getX() + (dx / len) * moveStep;
+                double nextZ = bot.getLocation().getZ() + (dz / len) * moveStep;
+                double targetY = resolveGroundY(world, nextX, nextZ, Math.max(bot.getLocation().getY(), squarePos.getY()));
+                Location nextPos = new Location(world, nextX, targetY, nextZ);
                 bot.teleport(nextPos);
             }
             lookDirectlyAtOwner(bot, owner);
         } else {
-            if (distSq > 0.0025) {
-                bot.teleport(squarePos);
+            double finalY = resolveGroundY(world, squarePos.getX(), squarePos.getZ(), squarePos.getY());
+            Location finalPos = new Location(world, squarePos.getX(), finalY, squarePos.getZ());
+            if (bot.getLocation().distanceSquared(finalPos) > 0.0025) {
+                bot.teleport(finalPos);
             }
             bot.setVelocity(new Vector(0, 0, 0));
             lookDirectlyAtOwner(bot, owner);
