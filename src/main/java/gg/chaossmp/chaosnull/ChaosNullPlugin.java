@@ -1730,11 +1730,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     throwXpBottleAtFeet(bot, data, now);
                 }
 
-                LivingEntity quickSwitchTarget = findQuickSwitchTarget(bot, data);
-                if (quickSwitchTarget != null) {
-                    data.currentTargetId = quickSwitchTarget.getUniqueId();
-                }
-
                 LivingEntity target = resolveValidTarget(bot, data);
                 LivingEntity incomingMacer = findIncomingMacer(bot, data.ownerId);
 
@@ -1790,25 +1785,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return null;
         }
         return living;
-    }
-
-    private LivingEntity findQuickSwitchTarget(LivingEntity bot, NullBot data) {
-        LivingEntity current = resolveValidTarget(bot, data);
-        double bestDistSq = current != null ? current.getLocation().distanceSquared(bot.getLocation()) : 144.0;
-        LivingEntity best = current;
-
-        for (Entity nearby : bot.getNearbyEntities(12.0, 6.0, 12.0)) {
-            if (!(nearby instanceof LivingEntity living)) continue;
-            if (!canBotAttackEntity(living, data.ownerId)) continue;
-            if (!living.hasLineOfSight(bot)) continue;
-
-            double dSq = living.getLocation().distanceSquared(bot.getLocation());
-            if (current == null || dSq + 4.0 < bestDistSq) {
-                bestDistSq = dSq;
-                best = living;
-            }
-        }
-        return best;
     }
 
     private LivingEntity findIncomingMacer(LivingEntity bot, UUID ownerId) {
@@ -2115,28 +2091,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return dmg;
     }
 
-    private boolean isOwnerLookingAtBot(Player owner, Zombie bot) {
-        Vector eyePos = owner.getEyeLocation().toVector();
-        Vector lookDir = owner.getLocation().getDirection().normalize();
-        Vector toBot = bot.getLocation().add(0, 1.0, 0).toVector().subtract(eyePos);
-        double distSq = toBot.lengthSquared();
-        if (distSq < 0.0001 || distSq > 64.0 * 64.0) {
-            return false;
-        }
-        double dot = lookDir.dot(toBot.normalize());
-        return dot > 0.85;
-    }
-
-    private boolean isAnyBotWatchedByOwner(Player owner, List<NullBot> squad) {
-        for (NullBot b : squad) {
-            Entity e = Bukkit.getEntity(b.botId);
-            if (e instanceof Zombie z && z.isValid() && !z.isDead() && isOwnerLookingAtBot(owner, z)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private void lookDirectlyAtOwner(Zombie bot, Player owner) {
         Location botEye = bot.getLocation().add(0, 1.6, 0);
         Location ownerTarget = owner.getEyeLocation();
@@ -2168,24 +2122,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        Location squarePos = computeSquareSlotLocation(leaderLoc, idx, Math.max(1, squad.size()));
-
-        // Завжди вирівнюємо висоту по землі біля поточного положення, щоб бот «вставав» на блоки/сходинки
-        double currentGroundY = resolveGroundY(world, bot.getLocation().getX(), bot.getLocation().getZ(), bot.getLocation().getY());
-        if (Math.abs(bot.getLocation().getY() - currentGroundY) > 0.15 && bot.getLocation().getY() > currentGroundY) {
-            Location snapped = bot.getLocation().clone();
-            snapped.setY(currentGroundY);
-            bot.teleport(snapped);
-        }
-
-        if (isAnyBotWatchedByOwner(owner, squad)) {
-            data.state = BotBehaviorState.WATCH_STOP;
-            bot.setVelocity(new Vector(0, 0, 0));
-            lookDirectlyAtOwner(bot, owner);
-            return;
-        }
-
         data.state = BotBehaviorState.FOLLOW;
+        Location squarePos = computeSquareSlotLocation(leaderLoc, idx, Math.max(1, squad.size()));
 
         double dx = squarePos.getX() - bot.getLocation().getX();
         double dz = squarePos.getZ() - bot.getLocation().getZ();
@@ -2195,16 +2133,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             bot.teleport(squarePos);
             lookDirectlyAtOwner(bot, owner);
         } else if (horizDistSq > 0.09) {
-            Vector step = new Vector(dx, 0, dz);
-            double len = step.length();
-            if (len > 0.001) {
-                double moveStep = Math.min(len, 0.65);
-                double nextX = bot.getLocation().getX() + (dx / len) * moveStep;
-                double nextZ = bot.getLocation().getZ() + (dz / len) * moveStep;
-                double targetY = resolveGroundY(world, nextX, nextZ, Math.max(bot.getLocation().getY(), squarePos.getY()));
-                Location nextPos = new Location(world, nextX, targetY, nextZ);
-                bot.teleport(nextPos);
-            }
+            double len = Math.sqrt(horizDistSq);
+            double moveStep = Math.min(len, 0.70);
+            double nextX = bot.getLocation().getX() + (dx / len) * moveStep;
+            double nextZ = bot.getLocation().getZ() + (dz / len) * moveStep;
+            double targetY = resolveGroundY(world, nextX, nextZ, Math.max(bot.getLocation().getY(), squarePos.getY()));
+            bot.teleport(new Location(world, nextX, targetY, nextZ));
             lookDirectlyAtOwner(bot, owner);
         } else {
             double finalY = resolveGroundY(world, squarePos.getX(), squarePos.getZ(), squarePos.getY());
