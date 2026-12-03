@@ -411,28 +411,68 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Bukkit.broadcast(Component.text(nick + " вышел с игры", NamedTextColor.YELLOW));
     }
 
-    private void dropBotArmor(Zombie bot) {
-        EntityEquipment eq = bot.getEquipment();
-        if (eq == null) return;
+    private void dropBotCombatLoot(Zombie bot, NullBot data) {
         Location loc = bot.getLocation();
         World world = loc.getWorld();
         if (world == null) return;
 
-        ItemStack[] pieces = new ItemStack[]{
-                eq.getHelmet(),
-                eq.getChestplate(),
-                eq.getLeggings(),
-                eq.getBoots()
-        };
-        for (ItemStack piece : pieces) {
-            if (piece != null && !piece.getType().isAir()) {
-                world.dropItemNaturally(loc, piece.clone());
+        EntityEquipment eq = bot.getEquipment();
+        if (eq != null) {
+            ItemStack[] pieces = new ItemStack[]{
+                    eq.getHelmet(),
+                    eq.getChestplate(),
+                    eq.getLeggings(),
+                    eq.getBoots()
+            };
+            for (ItemStack piece : pieces) {
+                if (piece != null && !piece.getType().isAir()) {
+                    world.dropItemNaturally(loc, piece.clone());
+                }
+            }
+
+            ItemStack swordToDrop = (data != null && data.previousMainHand != null && !data.previousMainHand.getType().isAir())
+                    ? data.previousMainHand.clone()
+                    : eq.getItemInMainHand();
+            if (swordToDrop != null && !swordToDrop.getType().isAir() && swordToDrop.getType() != Material.GOLDEN_APPLE) {
+                world.dropItemNaturally(loc, swordToDrop.clone());
+            } else if (savedBotSword != null && !savedBotSword.getType().isAir()) {
+                world.dropItemNaturally(loc, savedBotSword.clone());
+            }
+
+            eq.setHelmet(null);
+            eq.setChestplate(null);
+            eq.setLeggings(null);
+            eq.setBoots(null);
+            eq.setItemInMainHand(null);
+            eq.setItemInOffHand(null);
+        }
+
+        if (data != null) {
+            int applesLeft = Math.max(0, data.goldenApples);
+            while (applesLeft > 0) {
+                int stackSize = Math.min(64, applesLeft);
+                world.dropItemNaturally(loc, new ItemStack(Material.GOLDEN_APPLE, stackSize));
+                applesLeft -= stackSize;
+            }
+
+            int websLeft = Math.max(0, data.cobwebs);
+            while (websLeft > 0) {
+                int stackSize = Math.min(64, websLeft);
+                world.dropItemNaturally(loc, new ItemStack(Material.COBWEB, stackSize));
+                websLeft -= stackSize;
             }
         }
+    }
+
+    private void clearBotEquipmentSilently(Zombie bot) {
+        EntityEquipment eq = bot.getEquipment();
+        if (eq == null) return;
         eq.setHelmet(null);
         eq.setChestplate(null);
         eq.setLeggings(null);
         eq.setBoots(null);
+        eq.setItemInMainHand(null);
+        eq.setItemInOffHand(null);
     }
 
     private ItemStack createNullTotem() {
@@ -589,7 +629,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
             UUID ownerId = pVictim.getUniqueId();
             if (canBotAttackEntity(attacker, ownerId)) {
-                assignTargetToLeaderBots(ownerId, attacker);
+                assignTargetToActiveLeaderBots(ownerId, attacker);
             }
             return;
         }
@@ -597,14 +637,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (victim instanceof Player allyPlayer && isNullMember(allyPlayer)) {
             UUID ownerId = resolveOwnerForAlly(allyPlayer);
             if (ownerId != null && canBotAttackEntity(attacker, ownerId)) {
-                assignTargetToLeaderBots(ownerId, attacker);
+                assignTargetToActiveLeaderBots(ownerId, attacker);
             }
             return;
         }
 
         NullBot victimBot = activeBots.get(victim.getUniqueId());
         if (victimBot != null && !victimBot.isStopped() && canBotAttackEntity(attacker, victimBot.ownerId)) {
-            assignTargetToLeaderBots(victimBot.ownerId, attacker);
+            assignTargetToActiveLeaderBots(victimBot.ownerId, attacker);
         }
     }
 
@@ -647,13 +687,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             cleanupExpiredCobweb(data, Long.MAX_VALUE);
             event.getDrops().clear();
             event.setDroppedExp(0);
+            if (event.getEntity() instanceof Zombie zombie) {
+                dropBotCombatLoot(zombie, data);
+                broadcastBotDiedAndLeft(zombie);
+            }
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBotDamaged(EntityDamageEvent event) {
         UUID botId = event.getEntity().getUniqueId();
-        if (activeBots.containsKey(botId) && event.getEntity() instanceof LivingEntity botLiving) {
+        NullBot botData = activeBots.get(botId);
+        if (botData != null && event.getEntity() instanceof Zombie botLiving) {
+            if (botData.isStopped()) {
+                botLiving.setAI(false);
+                botLiving.setVelocity(new Vector(0, 0, 0));
+            }
             botLiving.getWorld().spawnParticle(
                     Particle.DAMAGE_INDICATOR,
                     botLiving.getLocation().add(0, 1.0, 0),
@@ -1535,6 +1584,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     data.currentTargetId = null;
                     data.state = BotBehaviorState.MANUAL_STOP;
                     bot.setAI(false);
+                    bot.setTarget(null);
                     bot.setVelocity(new Vector(0, 0, 0));
                     if (owner != null && owner.isOnline() && owner.getWorld().equals(bot.getWorld())) {
                         lookDirectlyAtOwner(bot, owner);
@@ -1867,7 +1917,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         bot.setVelocity(new Vector(0.0, vel.getY(), 0.0));
     }
 
-    private void assignTargetToLeaderBots(UUID leaderId, LivingEntity target) {
+    private void assignTargetToActiveLeaderBots(UUID leaderId, LivingEntity target) {
         if (!canBotAttackEntity(target, leaderId)) {
             return;
         }
@@ -1896,7 +1946,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Entity e = Bukkit.getEntity(data.botId);
             if (e != null && e.isValid()) {
                 if (e instanceof Zombie zombie) {
-                    dropBotArmor(zombie);
+                    clearBotEquipmentSilently(zombie);
                     broadcastBotDiedAndLeft(zombie);
                 }
                 if (list.size() <= 128) {
@@ -1917,7 +1967,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Entity e = Bukkit.getEntity(data.botId);
             if (e instanceof LivingEntity living && living.isValid() && !living.isDead()) {
                 if (living instanceof Zombie zombie) {
-                    dropBotArmor(zombie);
+                    dropBotCombatLoot(zombie, data);
                     broadcastBotDiedAndLeft(zombie);
                 }
                 if (list.size() <= 128) {
