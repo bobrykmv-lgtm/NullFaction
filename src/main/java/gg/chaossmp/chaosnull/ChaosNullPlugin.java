@@ -7,6 +7,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -30,6 +31,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownExpBottle;
+import org.bukkit.entity.ThrownPotion;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -50,6 +52,7 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
 import org.bukkit.inventory.meta.trim.TrimMaterial;
 import org.bukkit.inventory.meta.trim.TrimPattern;
@@ -89,6 +92,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long FIVE_MINUTES_TICKS = 5L * 60L * 20L;
     private static final double AGGRO_RANGE_SQ = 36.0 * 36.0;
     private static final double MELEE_HIT_RANGE_SQ = 2.8 * 2.8;
+    private static final double MACE_THREAT_RADIUS_SQ = 10.0 * 10.0;
     private static final int MIN_BOTS = 0;
     private static final int ABSOLUTE_MAX_BOTS = 10000;
     private static final double BOT_MAX_HP = 20.0;
@@ -97,8 +101,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long COBWEB_COOLDOWN_MS = 3_500L;
     private static final long XP_BOTTLE_COOLDOWN_MS = 1_200L;
     private static final long END_STONE_COOLDOWN_MS = 900L;
-    private static final long PEARL_COOLDOWN_MS = 4_000L;
-    private static final long POTION_DRINK_COOLDOWN_MS = 1_500L;
+    private static final long PEARL_COOLDOWN_MS = 3_500L;
+    private static final long POTION_THROW_COOLDOWN_MS = 1_500L;
     private static final long DIG_COOLDOWN_MS = 450L;
     private static final long PORTAL_TELEPORT_COOLDOWN_MS = 2_500L;
     private static final long QUEUED_STEP_DURATION_MS = 3_500L;
@@ -140,8 +144,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private int xpBottlesPerBot = 64;
     private int endStonesPerBot = 64;
     private int enderPearlsPerBot = 16;
-    private int strengthPotionsPerBot = 8;
-    private int speedPotionsPerBot = 8;
+    private int splashStrengthPotionsPerBot = 8;
+    private int splashSpeedPotionsPerBot = 8;
     private double botHealThresholdHp = 16.0;
     private double formationBackDistance = 2.0;
     private double formationRowSpacing = 1.0;
@@ -251,8 +255,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         xpBottlesPerBot = Math.max(0, getConfig().getInt("bot-config.xp-bottles-per-bot", 64));
         endStonesPerBot = Math.max(0, getConfig().getInt("bot-config.end-stones-per-bot", 64));
         enderPearlsPerBot = Math.max(0, getConfig().getInt("bot-config.ender-pearls-per-bot", 16));
-        strengthPotionsPerBot = Math.max(0, getConfig().getInt("bot-config.strength-potions-per-bot", 8));
-        speedPotionsPerBot = Math.max(0, getConfig().getInt("bot-config.speed-potions-per-bot", 8));
+        splashStrengthPotionsPerBot = Math.max(0, getConfig().getInt("bot-config.splash-strength-potions-per-bot", 8));
+        splashSpeedPotionsPerBot = Math.max(0, getConfig().getInt("bot-config.splash-speed-potions-per-bot", 8));
         botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 16.0)));
         botChatEnabled = getConfig().getBoolean("bot-config.chat.enabled", true);
         botChatReplyChance = Math.max(0.0, Math.min(1.0, getConfig().getDouble("bot-config.chat.reply-chance", 0.75)));
@@ -309,8 +313,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("bot-config.xp-bottles-per-bot", xpBottlesPerBot);
         getConfig().set("bot-config.end-stones-per-bot", endStonesPerBot);
         getConfig().set("bot-config.ender-pearls-per-bot", enderPearlsPerBot);
-        getConfig().set("bot-config.strength-potions-per-bot", strengthPotionsPerBot);
-        getConfig().set("bot-config.speed-potions-per-bot", speedPotionsPerBot);
+        getConfig().set("bot-config.splash-strength-potions-per-bot", splashStrengthPotionsPerBot);
+        getConfig().set("bot-config.splash-speed-potions-per-bot", splashSpeedPotionsPerBot);
         getConfig().set("bot-config.heal-threshold-hp", botHealThresholdHp);
         getConfig().set("bot-config.chat.enabled", botChatEnabled);
         getConfig().set("bot-config.chat.reply-chance", botChatReplyChance);
@@ -327,6 +331,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("bot-config.shield", cloneShieldOrNull(savedBotShield));
 
         saveConfig();
+    }
+
+    private ItemStack createSplashBuffPotion(PotionEffectType type, Color color) {
+        ItemStack stack = new ItemStack(Material.SPLASH_POTION, 1);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta instanceof PotionMeta potionMeta) {
+            potionMeta.setColor(color);
+            potionMeta.addCustomEffect(new PotionEffect(type, 20 * 180, 0, false, true, true), true);
+            stack.setItemMeta(potionMeta);
+        }
+        return stack;
     }
 
     private void ensureInfiniteInvisibility(Player player) {
@@ -497,7 +512,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     && handItem.getType() != Material.EXPERIENCE_BOTTLE
                     && handItem.getType() != Material.END_STONE
                     && handItem.getType() != Material.ENDER_PEARL
-                    && handItem.getType() != Material.POTION) {
+                    && handItem.getType() != Material.SPLASH_POTION) {
                 world.dropItemNaturally(loc, handItem.clone());
             } else if (data != null && data.previousMainHand != null && !data.previousMainHand.getType().isAir()) {
                 world.dropItemNaturally(loc, data.previousMainHand.clone());
@@ -532,11 +547,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             dropMaterialStacks(world, loc, Material.END_STONE, data.endStones);
             dropMaterialStacks(world, loc, Material.ENDER_PEARL, data.enderPearls);
 
-            int totalPotions = Math.max(0, data.strengthPotions) + Math.max(0, data.speedPotions);
-            while (totalPotions > 0) {
-                int stackSize = Math.min(64, totalPotions);
-                world.dropItemNaturally(loc, new ItemStack(Material.POTION, stackSize));
-                totalPotions -= stackSize;
+            int strLeft = Math.max(0, data.splashStrengthPotions);
+            while (strLeft > 0) {
+                int batch = Math.min(64, strLeft);
+                ItemStack potion = createSplashBuffPotion(PotionEffectType.STRENGTH, Color.RED);
+                potion.setAmount(batch);
+                world.dropItemNaturally(loc, potion);
+                strLeft -= batch;
+            }
+
+            int spdLeft = Math.max(0, data.splashSpeedPotions);
+            while (spdLeft > 0) {
+                int batch = Math.min(64, spdLeft);
+                ItemStack potion = createSplashBuffPotion(PotionEffectType.SPEED, Color.AQUA);
+                potion.setAmount(batch);
+                world.dropItemNaturally(loc, potion);
+                spdLeft -= batch;
             }
         }
     }
@@ -951,11 +977,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return new AiStep(AiActionType.STOP, null, false);
         }
 
+        if (containsAny(clause, "прыг", "прыгай", "прыгайте", "прыгните", "стриб", "стрибай", "стрибайте", "jump")) {
+            return new AiStep(AiActionType.JUMP, null, false);
+        }
+
+        if (containsAny(clause, "зелье", "зелья", "сила", "силу", "скорость", "швидкість", "бафф", "бафни", "potion", "strength", "speed")) {
+            return new AiStep(AiActionType.THROW_SPLASH_POTIONS, null, false);
+        }
+
         if (containsAny(clause, "копатся", "копаться", "копать", "копай", "копайте", "копати", "dig", "mine")) {
             return new AiStep(AiActionType.DIG_TO_BASE, null, false);
         }
 
-        if (containsAny(clause, "атакуй", "атакуйте", "бей", "бейте", "убей", "убейте", "attack", "kill", "fight", "атакуйт")) {
+        if (containsAny(clause, "атакуй", "атакуйте", "напад", "нападай", "нападаем", "нападайте", "бей", "бейте", "убей", "убейте", "attack", "kill", "fight", "атакуйт")) {
             return new AiStep(AiActionType.ATTACK, null, redstoneSilence);
         }
 
@@ -1011,6 +1045,21 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     cancelAppleEating(z, bot);
                     z.setAI(false);
                     z.setVelocity(new Vector(0, 0, 0));
+                }
+            }
+            case JUMP -> {
+                bot.stopGroupId = null;
+                Entity e = Bukkit.getEntity(bot.botId);
+                if (e instanceof Zombie z && z.isValid() && !z.isDead()) {
+                    Vector vel = z.getVelocity();
+                    z.setVelocity(new Vector(vel.getX(), 0.62, vel.getZ()));
+                    z.swingMainHand();
+                }
+            }
+            case THROW_SPLASH_POTIONS -> {
+                Entity e = Bukkit.getEntity(bot.botId);
+                if (e instanceof Zombie z && z.isValid() && !z.isDead()) {
+                    throwSplashBuffPotions(z, bot, now, true);
                 }
             }
             case FOLLOW_ROWS -> {
@@ -1096,6 +1145,48 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
         return false;
+    }
+
+    private LivingEntity findIncomingMaceThreat(Zombie bot, UUID ownerId) {
+        Location botLoc = bot.getLocation();
+        for (Entity entity : bot.getWorld().getNearbyEntities(botLoc, 10.0, 10.0, 10.0)) {
+            if (!(entity instanceof LivingEntity living) || !canBotAttackEntity(living, ownerId)) {
+                continue;
+            }
+            EntityEquipment eq = living.getEquipment();
+            if (eq == null) continue;
+            ItemStack main = eq.getItemInMainHand();
+            ItemStack off = eq.getItemInOffHand();
+            boolean holdsMace = (main != null && main.getType() == Material.MACE)
+                    || (off != null && off.getType() == Material.MACE);
+            if (!holdsMace) continue;
+
+            double distSq = living.getLocation().distanceSquared(botLoc);
+            boolean fallingFromAbove = living.getVelocity().getY() < -0.15
+                    && living.getLocation().getY() >= botLoc.getY() - 0.5;
+            if (distSq <= MACE_THREAT_RADIUS_SQ && fallingFromAbove) {
+                return living;
+            }
+        }
+        return null;
+    }
+
+    private void evadeMaceThreat(Zombie bot, LivingEntity maceAttacker, NullBot data, long now) {
+        if (data.enderPearls > 0 && now - data.lastPearlMs >= PEARL_COOLDOWN_MS) {
+            tryThrowEnderPearlToRetreat(bot, maceAttacker, data, now);
+            return;
+        }
+
+        Vector away = bot.getLocation().toVector().subtract(maceAttacker.getLocation().toVector());
+        away.setY(0);
+        if (away.lengthSquared() < 0.001) {
+            away = new Vector(1, 0, 0);
+        }
+        Vector side = new Vector(-away.getZ(), 0, away.getX()).normalize().multiply(0.25);
+        Vector evadeDir = away.normalize().multiply(0.55).add(side);
+        double vy = bot.isOnGround() ? 0.45 : bot.getVelocity().getY();
+        bot.setVelocity(new Vector(evadeDir.getX(), vy, evadeDir.getZ()));
+        bot.setRotation(bot.getLocation().getYaw() + 25.0f, -20.0f);
     }
 
     private String evaluateSimpleMath(String lower) {
@@ -2096,8 +2187,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         xpBottlesPerBot,
                         endStonesPerBot,
                         enderPearlsPerBot,
-                        strengthPotionsPerBot,
-                        speedPotionsPerBot
+                        splashStrengthPotionsPerBot,
+                        splashSpeedPotionsPerBot
                 ));
                 broadcastBotJoined(bot);
                 spawnedCount++;
@@ -2268,11 +2359,18 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     continue;
                 }
 
+                LivingEntity maceThreat = findIncomingMaceThreat(bot, data.ownerId);
+                if (maceThreat != null) {
+                    cancelAppleEating(bot, data);
+                    evadeMaceThreat(bot, maceThreat, data, now);
+                    continue;
+                }
+
                 if (hasLowDurabilityArmor(bot) && data.xpBottles > 0 && (now - data.lastXpBottleMs >= XP_BOTTLE_COOLDOWN_MS)) {
                     throwXpBottleUnderBot(bot, data, now);
                 }
 
-                if (tryDrinkMissingBuffPotions(bot, data, now)) {
+                if (throwSplashBuffPotions(bot, data, now, false)) {
                     continue;
                 }
 
@@ -2352,32 +2450,39 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         world.playSound(loc, Sound.ENTITY_EXPERIENCE_BOTTLE_THROW, 0.8f, 1.0f);
     }
 
-    private boolean tryDrinkMissingBuffPotions(Zombie bot, NullBot data, long now) {
-        if (now - data.lastPotionDrinkMs < POTION_DRINK_COOLDOWN_MS) {
+    private boolean throwSplashBuffPotions(Zombie bot, NullBot data, long now, boolean forcedByCommand) {
+        if (now - data.lastPotionThrowMs < POTION_THROW_COOLDOWN_MS) {
             return false;
         }
 
         PotionEffect strength = bot.getPotionEffect(PotionEffectType.STRENGTH);
-        if ((strength == null || strength.getDuration() < 60) && data.strengthPotions > 0) {
-            data.strengthPotions--;
-            data.lastPotionDrinkMs = now;
-            bot.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 20 * 180, 0, false, false, false));
-            bot.swingMainHand();
-            bot.getWorld().playSound(bot.getLocation().add(0, 1.3, 0), Sound.ENTITY_GENERIC_DRINK, 0.9f, 1.0f);
+        boolean needStrength = forcedByCommand || strength == null || strength.getDuration() < 60;
+        if (needStrength && data.splashStrengthPotions > 0) {
+            data.splashStrengthPotions--;
+            data.lastPotionThrowMs = now;
+            launchSplashPotion(bot, createSplashBuffPotion(PotionEffectType.STRENGTH, Color.RED));
             return true;
         }
 
         PotionEffect speed = bot.getPotionEffect(PotionEffectType.SPEED);
-        if ((speed == null || speed.getDuration() < 60) && data.speedPotions > 0) {
-            data.speedPotions--;
-            data.lastPotionDrinkMs = now;
-            bot.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 180, 0, false, false, false));
-            bot.swingMainHand();
-            bot.getWorld().playSound(bot.getLocation().add(0, 1.3, 0), Sound.ENTITY_GENERIC_DRINK, 0.9f, 1.05f);
+        boolean needSpeed = forcedByCommand || speed == null || speed.getDuration() < 60;
+        if (needSpeed && data.splashSpeedPotions > 0) {
+            data.splashSpeedPotions--;
+            data.lastPotionThrowMs = now;
+            launchSplashPotion(bot, createSplashBuffPotion(PotionEffectType.SPEED, Color.AQUA));
             return true;
         }
 
         return false;
+    }
+
+    private void launchSplashPotion(Zombie bot, ItemStack splashItem) {
+        Location feet = bot.getLocation().add(0, 0.35, 0);
+        ThrownPotion thrown = bot.launchProjectile(ThrownPotion.class, new Vector(0, -0.35, 0));
+        thrown.setItem(splashItem);
+        thrown.setShooter(bot);
+        bot.swingMainHand();
+        bot.getWorld().playSound(feet, Sound.ENTITY_SPLASH_POTION_THROW, 0.9f, 1.0f);
     }
 
     private void tryThrowEnderPearlToRetreat(Zombie bot, LivingEntity target, NullBot data, long now) {
@@ -2854,6 +2959,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private enum AiActionType {
         STOP,
+        JUMP,
+        THROW_SPLASH_POTIONS,
         FOLLOW_ROWS,
         ATTACK,
         DIG_TO_BASE,
@@ -2875,6 +2982,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         String describe() {
             return switch (type) {
                 case STOP -> "стоп";
+                case JUMP -> "прыжок";
+                case THROW_SPLASH_POTIONS -> "взрывные зелья силы/скорости";
                 case FOLLOW_ROWS -> rowsCount != null ? "строй в " + rowsCount + " ряд(а)" : "следование";
                 case ATTACK -> targetRedstoneSilence ? "атака (редстоун-тишина)" : "атака";
                 case DIG_TO_BASE -> "копать до основания";
@@ -2924,8 +3033,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int xpBottles;
         int endStones;
         int enderPearls;
-        int strengthPotions;
-        int speedPotions;
+        int splashStrengthPotions;
+        int splashSpeedPotions;
 
         Integer stopGroupId;
         Integer desiredFormationRows;
@@ -2946,7 +3055,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         long lastXpBottleMs;
         long lastEndStoneMs;
         long lastPearlMs;
-        long lastPotionDrinkMs;
+        long lastPotionThrowMs;
         long lastDigMs;
 
         UUID currentTargetId;
@@ -2954,7 +3063,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         BotBehaviorState state = BotBehaviorState.FOLLOW;
 
         NullBot(UUID botId, UUID ownerId, int goldenApples, int cobwebs, int xpBottles,
-                int endStones, int enderPearls, int strengthPotions, int speedPotions) {
+                int endStones, int enderPearls, int splashStrengthPotions, int splashSpeedPotions) {
             this.botId = botId;
             this.ownerId = ownerId;
             this.goldenApples = goldenApples;
@@ -2962,8 +3071,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             this.xpBottles = xpBottles;
             this.endStones = endStones;
             this.enderPearls = enderPearls;
-            this.strengthPotions = strengthPotions;
-            this.speedPotions = speedPotions;
+            this.splashStrengthPotions = splashStrengthPotions;
+            this.splashSpeedPotions = splashSpeedPotions;
         }
 
         boolean isStopped() {
