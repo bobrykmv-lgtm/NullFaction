@@ -79,7 +79,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-public final class NullFaction extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
+public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
 
     private static final String DEFAULT_STAGED_KEY = "__default__";
     private static final long FIVE_MINUTES_TICKS = 5L * 60L * 20L;
@@ -819,7 +819,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
         }
         long now = System.currentTimeMillis();
 
-        // 1. Лидер наносит удар конкретной цели -> Leader Combat Detection
         if (attacker instanceof Player pAttacker && isStrictLeaderPlayer(pAttacker)) {
             UUID leaderId = pAttacker.getUniqueId();
             if (canBotAttackEntity(victim, leaderId)) {
@@ -834,7 +833,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
             return;
         }
 
-        // 2. Враг атакует Лидера -> Защита Leader (приоритет 2)
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
             UUID ownerId = pVictim.getUniqueId();
             if (attacker != null && canBotAttackEntity(attacker, ownerId)) {
@@ -843,7 +841,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
             return;
         }
 
-        // 3. Враг атакует союзника из списка NULL -> Помощь союзникам (приоритет 5)
         if (victim instanceof Player allyPlayer && isNullMember(allyPlayer)) {
             UUID ownerId = resolveOwnerForAlly();
             if (ownerId != null && attacker != null && canBotAttackEntity(attacker, ownerId)) {
@@ -852,7 +849,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
             return;
         }
 
-        // 4. Враг атакует самого бота -> Реакция на боевую цель
         NullBot victimBot = activeBots.get(victim.getUniqueId());
         if (victimBot != null && !victimBot.isStopped() && attacker != null && canBotAttackEntity(attacker, victimBot.ownerId)) {
             assignCombatTargetToSquad(victimBot.ownerId, attacker, "Атака по бойцу " + victimBot.personaName, now);
@@ -863,7 +859,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
         if (!canBotAttackEntity(target, leaderId)) {
             return;
         }
-        int squadSize = 0;
         List<NullBot> fighters = new ArrayList<>();
         for (NullBot botData : getActiveUnstoppedBotsByOwner(leaderId)) {
             if (botData.state != BotBehaviorState.COMBAT) {
@@ -875,11 +870,10 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
             botData.lastBattleMemory = reason;
             botData.recordAction(reason + " (" + target.getName() + ")");
             fighters.add(botData);
-            squadSize++;
         }
 
-        // Координация позицій навколо цілі (розподіл кутів між бійцями)
-        for (int i = 0; i < fighters.size(); i++) {
+        int squadSize = fighters.size();
+        for (int i = 0; i < squadSize; i++) {
             NullBot f = fighters.get(i);
             double angle = (2.0 * Math.PI * i) / Math.max(1, squadSize);
             f.combatOrbitAngle = angle;
@@ -1976,16 +1970,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
         return sb.toString();
     }
 
-    /**
-     * Система пріоритетів (від найвищого до найнижчого):
-     * 1. Hardcore Mode
-     * 2. Захист Leader
-     * 3. Реакція на бойову ціль
-     * 4. Терміновий наказ Leader
-     * 5. Допомога союзникам
-     * 6. Поточна професійна робота
-     * 7. Звичайне перебування у строю
-     */
     private void tickBots() {
         if (activeBots.isEmpty()) {
             return;
@@ -2050,7 +2034,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                     throwXpBottleUnderBot(bot, data, now);
                 }
 
-                // Визначаємо бойову ціль (включно з ціллю, яку атакував Leader)
                 LivingEntity target = resolveValidTarget(bot, data);
                 if (target == null && owner != null && owner.isOnline()) {
                     target = resolveLeaderFocusedTarget(owner.getUniqueId(), bot, now);
@@ -2080,7 +2063,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                     cancelAppleEating(bot, data);
                 }
 
-                // Пріоритети 1, 2, 3: Hardcore / Захист Leader / Бойова ціль
                 if (target != null && canBotAttackEntity(target, data.ownerId)) {
                     data.currentTargetId = target.getUniqueId();
                     data.diggingToBase = false;
@@ -2089,7 +2071,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                     fighterAI.stepCombat(bot, target, data, now);
                     continue;
                 } else {
-                    // Ціль зникла або померла — завершуємо переслідування і повертаємо попередній контекст
                     if (data.currentTargetId != null || data.state == BotBehaviorState.COMBAT) {
                         data.currentTargetId = null;
                         bot.setTarget(null);
@@ -2098,7 +2079,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                     }
                 }
 
-                // Пріоритет 4: Терміновий наказ Leader (копання або направлена задача)
                 if (data.diggingToBase) {
                     processDiggingToBase(bot, data, now);
                     continue;
@@ -2110,14 +2090,12 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                     continue;
                 }
 
-                // Пріоритет 5 & 6: Допомога союзникам, торгівля/обмін та професійна робота (вільний режим або відсутність лідера)
                 if (data.freeMode || owner == null || !owner.isOnline() || owner.isDead()) {
                     data.state = BotBehaviorState.FREE;
                     stepCivilizationAutonomous(bot, owner, data, now);
                     continue;
                 }
 
-                // Пріоритет 7: Звичайне перебування у строю
                 bot.setAI(false);
                 followOwnerInNeatRows(bot, owner, data, now);
 
@@ -2795,14 +2773,13 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
         Integer desiredFormationRows;
         boolean diggingToBase;
         long forcedFollowTickUntilMs;
+        String lastHeardLeaderDigits = "";
 
-        // Збереження попереднього стану при виході зі строю або перериванні задачі
         BotBehaviorState savedStateBeforeInterruption;
         CivilTask savedTaskBeforeInterruption;
         boolean savedFreeModeBeforeInterruption;
         boolean hasSavedContext;
 
-        // Координація в бою
         double combatOrbitAngle = 0.0;
         int combatSlotIndex = 0;
         int combatSquadCount = 1;
@@ -3361,7 +3338,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
         void evaluateAndExecuteTrade(NullBot proposer, NullBot responder, TradeProposal proposal, long now) {
             if (proposer == null || responder == null || proposal == null) return;
 
-            // Очищаємо прострочені запити, щоб нічого не зависало
             if (proposer.pendingTradeOffer != null && now > proposer.pendingTradeExpiresMs) {
                 proposer.pendingTradeOffer = null;
             }
@@ -3381,7 +3357,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
             boolean responderNeedsOffer = responder.getItemCount(proposal.offerMaterial()) < 24;
             boolean responderCanSpareReq = responderHasReq >= proposal.requestAmount() + 4;
 
-            // 1. Пряме прийняття пропозиції
             if (responderNeedsOffer && responderCanSpareReq) {
                 if (executeAtomicSwap(proposer, responder, proposal.offerMaterial(), proposal.offerAmount(),
                         proposal.requestMaterial(), proposal.requestAmount())) {
@@ -3395,7 +3370,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                 return;
             }
 
-            // 2. Зустрічна пропозиція (альтернативний обмін зі списку/запасів відповідача)
             Material counterWant = findMaterialProposerCanGive(proposer, proposal.offerMaterial());
             if (counterWant != null && responder.getAvailableToShare(counterWant) >= 4 && responderNeedsOffer) {
                 int counterOfferAmt = Math.min(6, responder.getAvailableToShare(counterWant));
@@ -3415,7 +3389,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                 }
             }
 
-            // 3. Відмова і звільнення стану
             proposer.pendingTradeOffer = null;
             responder.pendingTradeOffer = null;
             DigitalPacket decline = digitalEncoder.encodeTradeResult(responder, proposer, false,
@@ -3931,7 +3904,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
             Location botLoc = bot.getLocation();
             Location targetLoc = target.getLocation();
 
-            // Координована точка підходу навколо цілі, щоб бійці не злипалися
             double orbitRadius = Math.min(1.6, 0.9 + data.combatSquadCount * 0.12);
             Location approachPoint = targetLoc.clone().add(
                     Math.cos(data.combatOrbitAngle) * orbitRadius,
@@ -4212,10 +4184,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
         }
     }
 
-    /**
-     * Перетворює слова лідера на цифровий код, зчитує/розшифровує його цифровим словником
-     * і передає ботам зрозумілу команду з виводом у чат лідера російською мовою.
-     */
     private final class LeaderCommandProcessor {
 
         String encodeLeaderWordsToDigits(String rawMessage, Integer rowsHint) {
@@ -4305,7 +4273,6 @@ public final class NullFaction extends JavaPlugin implements CommandExecutor, Ta
                 return;
             }
 
-            // Боти зчитують цифрову послідовність і розшифровують її через цифровий словник
             for (NullBot bot : ownedBots) {
                 bot.lastHeardLeaderDigits = digits;
                 bot.recordAction("Считал цифровое слово лидера: " + digits);
