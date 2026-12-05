@@ -93,7 +93,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final double BOT_MAX_HP = 20.0;
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
     private static final long APPLE_TICK_EFFECT_MS = 350L;
+    private static final long APPLE_REUSE_COOLDOWN_MS = 4_500L;
     private static final long COBWEB_COOLDOWN_MS = 2_600L;
+    private static final long COBWEB_PREDICT_COOLDOWN_MS = 1_100L;
+    private static final long COBWEB_BURST_STEP_MS = 160L;
+    private static final long BOW_COMBAT_COOLDOWN_MS = 12_000L;
     private static final long XP_BOTTLE_COOLDOWN_MS = 1_200L;
     private static final long END_STONE_COOLDOWN_MS = 900L;
     private static final long PEARL_COOLDOWN_MS = 3_000L;
@@ -179,13 +183,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private ItemStack savedBotShield = null;
 
     private int maxBotsPerSpawn = ABSOLUTE_MAX_BOTS;
-    private int goldenApplesPerBot = 384;
-    private int cobwebsPerBot = 16;
+    private int goldenApplesPerBot = 32;
+    private int cobwebsPerBot = 24;
     private int xpBottlesPerBot = 64;
     private int endStonesPerBot = 64;
     private int enderPearlsPerBot = 16;
-    private int arrowsPerBot = 64;
-    private double botHealThresholdHp = 16.0;
+    private int arrowsPerBot = 32;
+    private double botHealThresholdHp = 8.0;
     private double formationBackDistance = 2.0;
     private double formationRowSpacing = 1.0;
     private double formationColSpacing = 1.0;
@@ -237,7 +241,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 4L, 4L);
 
-        getLogger().info("NullFaction включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
+        getLogger().info("ChaosNull включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
                 + ", участников: " + nullMembers.size() + ", max-bots: " + maxBotsPerSpawn);
     }
 
@@ -261,7 +265,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             getConfig().set("work-web.professions.fighters", 4);
         }
         if (!getConfig().isSet("bot-config.arrows-per-bot")) {
-            getConfig().set("bot-config.arrows-per-bot", 64);
+            getConfig().set("bot-config.arrows-per-bot", 32);
         }
         if (!getConfig().isSet("ai-civilization.free-mode-default")) {
             getConfig().set("ai-civilization.free-mode-default", true);
@@ -347,13 +351,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         int configuredMax = getConfig().getInt("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
         maxBotsPerSpawn = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredMax));
-        goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 384));
-        cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 16));
+        goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 32));
+        cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 24));
         xpBottlesPerBot = Math.max(0, getConfig().getInt("bot-config.xp-bottles-per-bot", 64));
         endStonesPerBot = Math.max(0, getConfig().getInt("bot-config.end-stones-per-bot", 64));
         enderPearlsPerBot = Math.max(0, getConfig().getInt("bot-config.ender-pearls-per-bot", 16));
-        arrowsPerBot = Math.max(0, getConfig().getInt("bot-config.arrows-per-bot", 64));
-        botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 16.0)));
+        arrowsPerBot = Math.max(0, getConfig().getInt("bot-config.arrows-per-bot", 32));
+        botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 8.0)));
 
         formationBackDistance = Math.max(0.5, getConfig().getDouble("bot-config.formation.back-distance", 2.0));
         formationRowSpacing = Math.max(0.5, getConfig().getDouble("bot-config.formation.row-spacing", 1.0));
@@ -1331,6 +1335,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     botData.diggingToBase = false;
                     botData.retreatActive = false;
                     botData.chargingBow = false;
+                    botData.cobwebBurstRemaining = 0;
                     botData.state = BotBehaviorState.MANUAL_STOP;
                     Entity e = Bukkit.getEntity(botData.botId);
                     if (e instanceof Zombie z) {
@@ -1540,7 +1545,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         ItemStack staged = stagedBotKirka.remove(uuid);
                         if (staged != null) savedBotKirka = staged.clone();
                         saveData();
-                        sendBotDirect(leader, "<green>Кирка ботов NULL сохранена в конфиг!");
+                        sendBotDirect(leader, "<green>Кирка ботов NULL сохраннена в конфиг!");
                     }
                     case "clear" -> {
                         stagedBotKirka.remove(uuid);
@@ -2025,6 +2030,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             cancelAppleEating(bot, data);
             return;
         }
+        double maxHp = resolveMaxHealth(bot);
+        double safeHealTarget = maxHp * (hardcoreMode.isActive() ? 0.80 : 0.65);
+
         if (!data.eatingApple) {
             data.eatingApple = true;
             data.appleEatStartMs = now;
@@ -2038,12 +2046,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             double distSq = bot.getLocation().distanceSquared(target.getLocation());
             Vector away = bot.getLocation().toVector().subtract(target.getLocation().toVector());
             away.setY(0);
-            if (away.lengthSquared() > 0.001 && distSq < 25.0) {
-                Vector step = away.normalize().multiply(0.28);
-                bot.setVelocity(new Vector(step.getX(), bot.getVelocity().getY(), step.getZ()));
+            if (away.lengthSquared() > 0.001 && distSq < 36.0) {
+                bot.setAI(true);
+                Vector step = away.normalize().multiply(0.26);
+                bot.setVelocity(new Vector(step.getX(), Math.max(bot.getVelocity().getY(), 0.0), step.getZ()));
             }
-            Location lookAt = bot.getLocation().clone().setDirection(target.getEyeLocation().toVector().subtract(bot.getLocation().add(0, 1.6, 0).toVector()));
-            bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
+            Vector toTarget = target.getEyeLocation().toVector().subtract(bot.getLocation().add(0, 1.6, 0).toVector());
+            if (toTarget.lengthSquared() > 0.001) {
+                Location lookAt = bot.getLocation().clone().setDirection(toTarget);
+                bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
+            }
         }
         if (now - data.lastAppleEffectMs >= APPLE_TICK_EFFECT_MS) {
             data.lastAppleEffectMs = now;
@@ -2055,12 +2067,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (now - data.appleEatStartMs >= APPLE_EAT_DURATION_MS) {
             data.goldenApples--;
             data.eatingApple = false;
-            double maxHp = BOT_NORMAL_HP;
-            AttributeInstance attr = bot.getAttribute(Attribute.MAX_HEALTH);
-            if (attr != null) maxHp = attr.getValue();
-            bot.setHealth(Math.min(maxHp, bot.getHealth() + 4.0));
+            data.lastAppleAteMs = now;
+            bot.setHealth(Math.min(maxHp, Math.min(safeHealTarget, bot.getHealth() + 4.0)));
             bot.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 100, 1, false, false, false));
-            bot.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 2400, 0, false, false, false));
+            bot.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 1200, 0, false, false, false));
             bot.getWorld().playSound(bot.getLocation().add(0, 1.3, 0), Sound.ENTITY_PLAYER_BURP, 0.7f, 1.0f);
             restoreSwordToHand(bot, data);
         }
@@ -2108,25 +2118,102 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    private boolean placeCobwebUnderTargetOrBot(Zombie bot, LivingEntity target, NullBot data, long now) {
-        if (data.cobwebs <= 0) return false;
+    private Location predictNextEnemySpot(Zombie bot, LivingEntity target, double lookaheadSec) {
         World world = bot.getWorld();
-        Location webLoc = bot.getLocation().distanceSquared(target.getLocation()) > 9.0
-                ? bot.getLocation().getBlock().getLocation()
-                : target.getLocation().getBlock().getLocation();
-        Block block = world.getBlockAt(webLoc);
-        if (block.getType().isAir() || block.getType() == Material.SHORT_GRASS || block.getType() == Material.FERN) {
-            data.cobwebs--;
-            data.lastCobwebMs = now;
-            holdMaterialForAction(bot, data, Material.COBWEB, 800L, now);
-            block.setType(Material.COBWEB);
-            bot.swingMainHand();
-            data.placedCobwebLoc = block.getLocation();
-            data.cobwebExpireMs = now + 3_500L;
-            world.playSound(block.getLocation(), Sound.BLOCK_COBWEB_PLACE, 0.9f, 1.0f);
-            return true;
+        Location cur = target.getLocation();
+        Vector vel = target.getVelocity().clone().setY(0);
+
+        if (vel.lengthSquared() < 0.0025) {
+            Vector dir = cur.toVector().subtract(bot.getLocation().toVector()).setY(0);
+            if (dir.lengthSquared() > 0.001) {
+                vel = dir.normalize().multiply(0.22);
+            }
         }
-        return false;
+
+        double stepScale = lookaheadSec * 20.0;
+        double predX = cur.getX() + vel.getX() * stepScale;
+        double predZ = cur.getZ() + vel.getZ() * stepScale;
+        double predY = resolveGroundY(world, predX, predZ, cur.getY());
+        return new Location(world, predX, predY, predZ).getBlock().getLocation();
+    }
+
+    private boolean isValidCobwebSpot(World world, Location blockLoc) {
+        if (world == null || blockLoc == null) return false;
+        if (!world.equals(blockLoc.getWorld())) return false;
+        int y = blockLoc.getBlockY();
+        if (y <= world.getMinHeight() + 1 || y >= world.getMaxHeight() - 2) return false;
+
+        Block targetBlock = world.getBlockAt(blockLoc);
+        Material type = targetBlock.getType();
+        if (type == Material.COBWEB || type == Material.BEDROCK || targetBlock.isLiquid()) {
+            return false;
+        }
+        return targetBlock.isPassable()
+                || type == Material.SHORT_GRASS
+                || type == Material.TALL_GRASS
+                || type == Material.FERN;
+    }
+
+    private boolean tryPlacePredictedCobweb(Zombie bot, LivingEntity target, NullBot data, long now) {
+        if (data.cobwebs <= 0 || target == null || !target.isValid() || target.isDead()) {
+            data.cobwebBurstRemaining = 0;
+            return false;
+        }
+
+        boolean inBurst = data.cobwebBurstRemaining > 0;
+        if (!inBurst && (now - data.lastCobwebMs < COBWEB_PREDICT_COOLDOWN_MS)) {
+            return false;
+        }
+        if (inBurst && now < data.nextCobwebBurstMs) {
+            return false;
+        }
+
+        if (!inBurst && ThreadLocalRandom.current().nextInt(100) < 28) {
+            data.cobwebBurstRemaining = ThreadLocalRandom.current().nextInt(4, 8);
+            inBurst = true;
+        }
+
+        double lookahead = inBurst
+                ? 0.25 + ThreadLocalRandom.current().nextDouble() * 0.55
+                : 0.45 + ThreadLocalRandom.current().nextDouble() * 0.35;
+
+        Location predicted = predictNextEnemySpot(bot, target, lookahead);
+        if (inBurst && data.cobwebBurstRemaining > 1) {
+            double angle = ThreadLocalRandom.current().nextDouble() * Math.PI * 2.0;
+            double shiftedX = predicted.getX() + Math.cos(angle) * 1.25;
+            double shiftedZ = predicted.getZ() + Math.sin(angle) * 1.25;
+            double shiftedY = resolveGroundY(bot.getWorld(), shiftedX + 0.5, shiftedZ + 0.5, predicted.getY());
+            predicted = new Location(bot.getWorld(), shiftedX, shiftedY, shiftedZ).getBlock().getLocation();
+        }
+
+        data.lastCobwebMs = now;
+        if (inBurst) {
+            data.cobwebBurstRemaining--;
+            data.nextCobwebBurstMs = now + COBWEB_BURST_STEP_MS;
+        }
+
+        if (!isValidCobwebSpot(bot.getWorld(), predicted)) {
+            return false;
+        }
+
+        double enemyToSpotDistSq = target.getLocation().distanceSquared(predicted.clone().add(0.5, 0.0, 0.5));
+        if (!inBurst && enemyToSpotDistSq > 3.2 * 3.2) {
+            return false;
+        }
+
+        if (!data.removeItem(Material.COBWEB, 1)) {
+            data.cobwebBurstRemaining = 0;
+            return false;
+        }
+
+        holdMaterialForAction(bot, data, Material.COBWEB, 750L, now);
+        Block webBlock = bot.getWorld().getBlockAt(predicted);
+        webBlock.setType(Material.COBWEB);
+        bot.swingMainHand();
+        data.placedCobwebLoc = webBlock.getLocation();
+        data.cobwebExpireMs = now + 3_500L;
+        bot.getWorld().playSound(webBlock.getLocation(), Sound.BLOCK_COBWEB_PLACE, 0.9f, 1.0f);
+        return true;
     }
 
     private void cleanupExpiredCobweb(NullBot data, long now) {
@@ -2454,6 +2541,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         boolean eatingApple;
         long appleEatStartMs;
         long lastAppleEffectMs;
+        long lastAppleAteMs;
         ItemStack previousMainHand;
 
         boolean chargingBow;
@@ -2466,6 +2554,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         long holdRevertAtMs;
 
         long lastCobwebMs;
+        int cobwebBurstRemaining;
+        long nextCobwebBurstMs;
         long cobwebExpireMs;
         Location placedCobwebLoc;
 
@@ -2625,6 +2715,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 data.currentTargetId = null;
                 data.diggingToBase = false;
                 data.retreatActive = false;
+                data.cobwebBurstRemaining = 0;
                 data.state = BotBehaviorState.MANUAL_STOP;
                 bot.setAI(false);
                 bot.setTarget(null);
@@ -2658,8 +2749,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 battleResourceTransfer.stepBattleExchange(bot, target, data, now);
             }
 
-            double healLimit = hardcoreMode.isActive() ? Math.min(hardcoreHealth * 0.75, 15.0) : botHealThresholdHp;
-            if ((bot.getHealth() < healLimit || data.eatingApple) && data.goldenApples > 0) {
+            double maxHp = resolveMaxHealth(bot);
+            double healRatio = hardcoreMode.isActive() ? 0.55 : 0.40;
+            double healLimit = maxHp * healRatio;
+            double criticalHp = maxHp * 0.25;
+            boolean cooldownReady = (now - data.lastAppleAteMs) >= APPLE_REUSE_COOLDOWN_MS;
+            boolean shouldEatApple = data.goldenApples > 0
+                    && (data.eatingApple || (bot.getHealth() < healLimit && (cooldownReady || bot.getHealth() <= criticalHp)));
+
+            if (shouldEatApple) {
                 processAppleEating(bot, target, data, now);
                 return;
             } else {
@@ -2674,6 +2772,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             } else {
                 data.currentTargetId = null;
+                data.cobwebBurstRemaining = 0;
                 if (data.state == BotBehaviorState.COMBAT) {
                     releaseHeldActionItem(bot, data);
                     data.recordAction("Завершил бой и восстановил задачу");
@@ -2709,7 +2808,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             List<ArcherUnit> shooters = new ArrayList<>();
             LivingEntity commonTarget = null;
             for (NullBot b : activeBots.values()) {
-                if (b.isStopped() || b.retreatActive || b.arrows <= 0) continue;
+                if (b.isStopped() || b.retreatActive || b.arrows <= 0 || b.cobwebBurstRemaining > 0) continue;
                 Entity e = Bukkit.getEntity(b.botId);
                 if (!(e instanceof Zombie z) || !z.isValid() || z.isDead()) continue;
                 LivingEntity t = resolveValidTarget(z, b);
@@ -2721,7 +2820,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     if (commonTarget == null) commonTarget = t;
                 }
             }
-            if (shooters.size() < 2 || commonTarget == null) return;
+            if (shooters.size() < 2 || commonTarget == null || ThreadLocalRandom.current().nextInt(100) >= 35) return;
 
             lastCrowdVolleyMs = now;
             NullBot leaderBot = shooters.get(0).data();
@@ -2875,9 +2974,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         List<Material> detectUrgentNeeds(NullBot bot) {
             List<Material> needs = new ArrayList<>();
             Profession prof = bot.getEffectiveProfession();
-            if (bot.goldenApples <= 8) needs.add(Material.GOLDEN_APPLE);
+            if (bot.goldenApples <= 6) needs.add(Material.GOLDEN_APPLE);
             if (bot.getItemCount(Material.BREAD) <= 4) needs.add(Material.BREAD);
-            if (prof == Profession.FIGHTERS && bot.arrows <= 12) needs.add(Material.ARROW);
+            if (prof == Profession.FIGHTERS && bot.arrows <= 10) needs.add(Material.ARROW);
             if (prof == Profession.BUILDERS && bot.getItemCount(Material.COBBLESTONE) <= 12) needs.add(Material.COBBLESTONE);
             if (prof == Profession.RAIDERS && bot.getItemCount(Material.TNT) <= 2) needs.add(Material.TNT);
             if (bot.activeCivilTask != null && bot.activeCivilTask.focusMaterial != null
@@ -3170,7 +3269,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             boolean needsArrows = data.arrows <= 8 && data.bows > 0;
             boolean needsBlocks = data.getEffectiveProfession() == Profession.BUILDERS && data.getItemCount(Material.COBBLESTONE) <= 6;
-            boolean needsApples = bot.getHealth() < 12.0 && data.goldenApples <= 4;
+            boolean needsApples = bot.getHealth() < 6.0 && data.goldenApples <= 3;
             if (!needsArrows && !needsBlocks && !needsApples) return;
 
             NullBot nearestAlly = null;
@@ -3192,7 +3291,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             int avail = nearestAlly.getAvailableToShare(wanted);
             if (avail <= 0) return;
 
-            int amt = Math.min(avail, wanted == Material.ARROW ? 16 : 8);
+            int amt = Math.min(avail, wanted == Material.ARROW ? 16 : 6);
             data.lastRequestMs = now;
             nearestAlly.lastRequestMs = now;
 
@@ -3263,13 +3362,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Location botLoc = bot.getLocation();
             Location targetLoc = target.getLocation();
 
+            tryPlacePredictedCobweb(bot, target, data, now);
+
             boolean maceDanger = (now - data.lastMaceThreatMs < 3_500L)
                     || (target.getEquipment() != null && target.getEquipment().getItemInMainHand().getType() == Material.MACE)
                     || (!target.isOnGround() && target.getFallDistance() > 1.2f && botLoc.distanceSquared(targetLoc) < 64.0);
 
             if (maceDanger) {
                 if (data.cobwebs > 0 && (now - data.lastCobwebMs >= COBWEB_COOLDOWN_MS)) {
-                    placeCobwebUnderTargetOrBot(bot, target, data, now);
+                    tryPlacePredictedCobweb(bot, target, data, now);
                 }
                 Vector away = botLoc.toVector().subtract(targetLoc.toVector()).setY(0);
                 if (away.lengthSquared() < 0.01) away = new Vector(1, 0, 0);
@@ -3290,9 +3391,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             double dist = botLoc.distance(targetLoc);
-            if (!data.chargingBow && data.arrows > 0 && dist >= 7.0 && dist <= 22.0
-                    && (now - data.lastBowShotMs >= 4_500L)
-                    && ThreadLocalRandom.current().nextInt(100) < 25) {
+            if (!data.chargingBow
+                    && data.cobwebBurstRemaining <= 0
+                    && data.arrows > 0
+                    && dist >= 10.0 && dist <= 22.0
+                    && (now - data.lastBowShotMs >= BOW_COMBAT_COOLDOWN_MS)
+                    && ThreadLocalRandom.current().nextInt(100) < 10) {
                 nullBotBrain.beginBowCharge(bot, data, target, false, now);
             }
         }
@@ -3447,6 +3551,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         void stepDisciplinedCombat(Zombie bot, Player owner, LivingEntity target, NullBot data, long now) {
             if (!canBotAttackEntity(target, data.ownerId)) {
                 data.currentTargetId = null;
+                data.cobwebBurstRemaining = 0;
                 bot.setAI(false);
                 bot.setVelocity(new Vector(0, 0, 0));
                 releaseHeldActionItem(bot, data);
@@ -3490,6 +3595,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.state = BotBehaviorState.RETREAT;
             data.currentTargetId = null;
             data.chargingBow = false;
+            data.cobwebBurstRemaining = 0;
             releaseHeldActionItem(bot, data);
 
             Location anchor = data.retreatDestination != null
@@ -3554,6 +3660,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 bot.currentTargetId = null;
                 bot.diggingToBase = false;
                 bot.chargingBow = false;
+                bot.cobwebBurstRemaining = 0;
                 bot.retreatActive = true;
                 bot.retreatDestination = rallyPoint.clone();
                 bot.state = BotBehaviorState.RETREAT;
