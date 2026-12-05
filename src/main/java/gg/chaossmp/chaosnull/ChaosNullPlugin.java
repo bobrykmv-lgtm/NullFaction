@@ -16,8 +16,6 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
-import org.bukkit.block.data.type.TNT;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -81,18 +79,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
+public final class NullFaction extends JavaPlugin implements CommandExecutor, TabCompleter, Listener {
 
     private static final String DEFAULT_STAGED_KEY = "__default__";
     private static final long FIVE_MINUTES_TICKS = 5L * 60L * 20L;
     private static final double AGGRO_RANGE_SQ = 36.0 * 36.0;
-    private static final double MELEE_HIT_RANGE_SQ = 2.8 * 2.8;
+    private static final double MELEE_HIT_RANGE_SQ = 2.85 * 2.85;
     private static final int MIN_BOTS = 0;
     private static final int ABSOLUTE_MAX_BOTS = 10000;
     private static final double BOT_NORMAL_HP = 7.0;
     private static final double BOT_MAX_HP = 20.0;
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
     private static final long APPLE_TICK_EFFECT_MS = 350L;
+    private static final long APPLE_COOLDOWN_MS = 4_000L;
     private static final long COBWEB_COOLDOWN_MS = 3_500L;
     private static final long XP_BOTTLE_COOLDOWN_MS = 1_200L;
     private static final long END_STONE_COOLDOWN_MS = 900L;
@@ -100,10 +99,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long DIG_COOLDOWN_MS = 450L;
     private static final double ARMOR_LOW_DURABILITY_RATIO = 0.30;
     private static final long HARDCORE_DURATION_MS = 180_000L;
-    private static final long CHAT_THROTTLE_MS = 6_500L;
+    private static final long CHAT_THROTTLE_MS = 4_500L;
     private static final long SOCIAL_BANTER_INTERVAL_MS = 22_000L;
-    private static final long TRADE_COOLDOWN_MS = 12_000L;
-    private static final long REQUEST_COOLDOWN_MS = 9_000L;
+    private static final long TRADE_COOLDOWN_MS = 10_000L;
+    private static final long REQUEST_COOLDOWN_MS = 8_000L;
+    private static final long LEADER_COMBAT_FOCUS_TTL_MS = 25_000L;
 
     private static final Pattern ROWS_PATTERN = Pattern.compile(
             "(?:в|на)?\\s*(\\d+|один|одна|два|две|три|четыре|пять)\\s*(?:ряд|ряда|рядов)"
@@ -125,6 +125,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<UUID, ItemStack> stagedBotAxe = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotKirka = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotShield = new HashMap<>();
+
+    private final Map<UUID, UUID> leaderFocusedTarget = new HashMap<>();
+    private final Map<UUID, Long> leaderFocusedTargetUntil = new HashMap<>();
 
     private final DigitalDictionary digitalDictionary = new DigitalDictionary();
     private final DigitalEncoder digitalEncoder = new DigitalEncoder(digitalDictionary);
@@ -167,7 +170,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private int protectedRadiusFromLeader = 6;
     private long hardcoreDurationMs = HARDCORE_DURATION_MS;
     private double hardcoreHealth = BOT_MAX_HP;
-    private int hardcoreStrengthAmplifier = 1; // Strength II (0-indexed amplifier 1)
+    private int hardcoreStrengthAmplifier = 1;
 
     private String leaderName = "";
     private ItemStack savedStarterShulker = null;
@@ -337,7 +340,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         freeModeDefault = getConfig().getBoolean("ai-civilization.free-mode-default", false);
         leaderChatFeedEnabled = getConfig().getBoolean("ai-civilization.leader-chat-feed", true);
-        chatThrottleMs = Math.max(2_000L, getConfig().getLong("ai-civilization.chat-throttle-ms", CHAT_THROTTLE_MS));
+        chatThrottleMs = Math.max(1_500L, getConfig().getLong("ai-civilization.chat-throttle-ms", CHAT_THROTTLE_MS));
         socialBanterIntervalMs = Math.max(10_000L, getConfig().getLong("ai-civilization.social-banter-interval-ms", SOCIAL_BANTER_INTERVAL_MS));
 
         allowTntRaiding = getConfig().getBoolean("raiders.allow-tnt", true);
@@ -814,10 +817,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!(event.getEntity() instanceof LivingEntity victim)) {
             return;
         }
+        long now = System.currentTimeMillis();
 
+        // 1. Лидер наносит удар конкретной цели -> Leader Combat Detection
         if (attacker instanceof Player pAttacker && isStrictLeaderPlayer(pAttacker)) {
-            if (canBotAttackEntity(victim, pAttacker.getUniqueId())) {
-                assignTargetToActiveLeaderBots(pAttacker.getUniqueId(), victim);
+            UUID leaderId = pAttacker.getUniqueId();
+            if (canBotAttackEntity(victim, leaderId)) {
+                leaderFocusedTarget.put(leaderId, victim.getUniqueId());
+                leaderFocusedTargetUntil.put(leaderId, now + LEADER_COMBAT_FOCUS_TTL_MS);
+                assignCombatTargetToSquad(leaderId, victim, "Цель атаки лидера: " + victim.getName(), now);
             }
             return;
         }
@@ -826,26 +834,82 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
+        // 2. Враг атакует Лидера -> Защита Leader (приоритет 2)
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
             UUID ownerId = pVictim.getUniqueId();
             if (attacker != null && canBotAttackEntity(attacker, ownerId)) {
-                assignTargetToActiveLeaderBots(ownerId, attacker);
+                assignCombatTargetToSquad(ownerId, attacker, "Защита лидера от " + attacker.getName(), now);
             }
             return;
         }
 
+        // 3. Враг атакует союзника из списка NULL -> Помощь союзникам (приоритет 5)
         if (victim instanceof Player allyPlayer && isNullMember(allyPlayer)) {
             UUID ownerId = resolveOwnerForAlly();
             if (ownerId != null && attacker != null && canBotAttackEntity(attacker, ownerId)) {
-                assignTargetToActiveLeaderBots(ownerId, attacker);
+                assignCombatTargetToSquad(ownerId, attacker, "Помощь союзнику " + allyPlayer.getName(), now);
             }
             return;
         }
 
+        // 4. Враг атакует самого бота -> Реакция на боевую цель
         NullBot victimBot = activeBots.get(victim.getUniqueId());
         if (victimBot != null && !victimBot.isStopped() && attacker != null && canBotAttackEntity(attacker, victimBot.ownerId)) {
-            assignTargetToActiveLeaderBots(victimBot.ownerId, attacker);
+            assignCombatTargetToSquad(victimBot.ownerId, attacker, "Атака по бойцу " + victimBot.personaName, now);
         }
+    }
+
+    private void assignCombatTargetToSquad(UUID leaderId, LivingEntity target, String reason, long now) {
+        if (!canBotAttackEntity(target, leaderId)) {
+            return;
+        }
+        int squadSize = 0;
+        List<NullBot> fighters = new ArrayList<>();
+        for (NullBot botData : getActiveUnstoppedBotsByOwner(leaderId)) {
+            if (botData.state != BotBehaviorState.COMBAT) {
+                botData.saveContextBeforeInterruption();
+            }
+            botData.currentTargetId = target.getUniqueId();
+            botData.diggingToBase = false;
+            botData.state = BotBehaviorState.COMBAT;
+            botData.lastBattleMemory = reason;
+            botData.recordAction(reason + " (" + target.getName() + ")");
+            fighters.add(botData);
+            squadSize++;
+        }
+
+        // Координация позицій навколо цілі (розподіл кутів між бійцями)
+        for (int i = 0; i < fighters.size(); i++) {
+            NullBot f = fighters.get(i);
+            double angle = (2.0 * Math.PI * i) / Math.max(1, squadSize);
+            f.combatOrbitAngle = angle;
+            f.combatSlotIndex = i;
+            f.combatSquadCount = squadSize;
+        }
+
+        if (!fighters.isEmpty()) {
+            DigitalPacket alert = digitalEncoder.encodeCombatAlert(fighters.get(0), target, reason);
+            if (digitalDecoder.isValidPacket(alert)) {
+                sendLeaderFeed(fighters.get(0), digitalDecoder.decodeToRussian(alert), now);
+            }
+        }
+    }
+
+    private LivingEntity resolveLeaderFocusedTarget(UUID leaderId, Zombie bot, long now) {
+        Long until = leaderFocusedTargetUntil.get(leaderId);
+        UUID focusedId = leaderFocusedTarget.get(leaderId);
+        if (until == null || focusedId == null || now > until) {
+            leaderFocusedTarget.remove(leaderId);
+            leaderFocusedTargetUntil.remove(leaderId);
+            return null;
+        }
+        Entity ent = Bukkit.getEntity(focusedId);
+        if (!(ent instanceof LivingEntity living) || !canBotAttackEntity(living, leaderId) || !living.getWorld().equals(bot.getWorld())) {
+            leaderFocusedTarget.remove(leaderId);
+            leaderFocusedTargetUntil.remove(leaderId);
+            return null;
+        }
+        return living;
     }
 
     private UUID resolveOwnerForAlly() {
@@ -1374,7 +1438,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     for (NullBot botData : getBotsByOwner(uuid)) {
                         if (botData.isStopped()) {
                             botData.stopGroupId = null;
-                            botData.state = botData.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+                            botData.restoreContextAfterInterruption();
                             resumed++;
                         }
                     }
@@ -1394,7 +1458,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 for (NullBot botData : getBotsByOwner(uuid)) {
                     if (botData.stopGroupId != null && botData.stopGroupId == targetGroupId) {
                         botData.stopGroupId = null;
-                        botData.state = botData.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+                        botData.restoreContextAfterInterruption();
                         resumed++;
                     }
                 }
@@ -1402,7 +1466,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (resumed == 0) {
                     sendBotDirect(leader, "<red>Группа <white>#" + targetGroupId + " <red>не найдена. Доступные группы: <white>" + availableGroups);
                 } else {
-                    sendBotDirect(leader, "<green>Группа <light_purple>#" + targetGroupId + " <green>(<white>" + resumed + " ботов<green>) снова идёт за вами!");
+                    sendBotDirect(leader, "<green>Группа <light_purple>#" + targetGroupId + " <green>(<white>" + resumed + " ботов<green>) снова в строю!");
                 }
             }
 
@@ -1912,6 +1976,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return sb.toString();
     }
 
+    /**
+     * Система пріоритетів (від найвищого до найнижчого):
+     * 1. Hardcore Mode
+     * 2. Захист Leader
+     * 3. Реакція на бойову ціль
+     * 4. Терміновий наказ Leader
+     * 5. Допомога союзникам
+     * 6. Поточна професійна робота
+     * 7. Звичайне перебування у строю
+     */
     private void tickBots() {
         if (activeBots.isEmpty()) {
             return;
@@ -1976,58 +2050,77 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     throwXpBottleUnderBot(bot, data, now);
                 }
 
-                if (data.diggingToBase) {
-                    processDiggingToBase(bot, data, now);
-                    continue;
-                }
-
+                // Визначаємо бойову ціль (включно з ціллю, яку атакував Leader)
                 LivingEntity target = resolveValidTarget(bot, data);
+                if (target == null && owner != null && owner.isOnline()) {
+                    target = resolveLeaderFocusedTarget(owner.getUniqueId(), bot, now);
+                    if (target != null) {
+                        if (data.state != BotBehaviorState.COMBAT) {
+                            data.saveContextBeforeInterruption();
+                        }
+                        data.currentTargetId = target.getUniqueId();
+                        data.state = BotBehaviorState.COMBAT;
+                    }
+                }
                 if (target == null && hardcoreMode.isActive()) {
                     target = fighterAI.findHostileTarget(bot, data);
                 }
 
-                double healLimit = hardcoreMode.isActive() ? Math.min(hardcoreHealth * 0.75, 15.0) : botHealThresholdHp;
-                if ((bot.getHealth() < healLimit || data.eatingApple) && data.goldenApples > 0) {
+                double currentMaxHp = BOT_NORMAL_HP;
+                AttributeInstance hpAttr = bot.getAttribute(Attribute.MAX_HEALTH);
+                if (hpAttr != null) {
+                    currentMaxHp = hpAttr.getValue();
+                }
+                double healLimit = Math.min(botHealThresholdHp, currentMaxHp * 0.65);
+                boolean wantsApple = bot.getHealth() < healLimit && (now - data.lastAppleFinishedMs >= APPLE_COOLDOWN_MS);
+                if ((wantsApple || data.eatingApple) && data.goldenApples > 0) {
                     processAppleEating(bot, target, data, now);
                     continue;
                 } else {
                     cancelAppleEating(bot, data);
                 }
 
+                // Пріоритети 1, 2, 3: Hardcore / Захист Leader / Бойова ціль
                 if (target != null && canBotAttackEntity(target, data.ownerId)) {
                     data.currentTargetId = target.getUniqueId();
+                    data.diggingToBase = false;
                     data.state = BotBehaviorState.COMBAT;
                     bot.setAI(true);
                     fighterAI.stepCombat(bot, target, data, now);
                     continue;
                 } else {
-                    data.currentTargetId = null;
-                    if (data.state == BotBehaviorState.COMBAT) {
-                        data.recordAction("Завершил бой и восстановил задачу");
-                        data.state = data.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+                    // Ціль зникла або померла — завершуємо переслідування і повертаємо попередній контекст
+                    if (data.currentTargetId != null || data.state == BotBehaviorState.COMBAT) {
+                        data.currentTargetId = null;
+                        bot.setTarget(null);
+                        workWeb.restoreAfterCombatIfNeeded(data, now);
+                        data.restoreContextAfterInterruption();
                     }
                 }
 
-                if (owner == null || !owner.isOnline() || owner.isDead()) {
-                    if (data.freeMode || hardcoreMode.isActive()) {
-                        stepCivilizationAutonomous(bot, null, data, now);
-                    } else {
-                        bot.setAI(false);
-                    }
+                // Пріоритет 4: Терміновий наказ Leader (копання або направлена задача)
+                if (data.diggingToBase) {
+                    processDiggingToBase(bot, data, now);
                     continue;
                 }
 
-                if (data.freeMode) {
+                if (owner != null && owner.isOnline() && !owner.isDead()
+                        && data.activeCivilTask != null && data.activeCivilTask.leaderDirected) {
+                    stepDirectedCivilTask(bot, owner, data, now);
+                    continue;
+                }
+
+                // Пріоритет 5 & 6: Допомога союзникам, торгівля/обмін та професійна робота (вільний режим або відсутність лідера)
+                if (data.freeMode || owner == null || !owner.isOnline() || owner.isDead()) {
                     data.state = BotBehaviorState.FREE;
                     stepCivilizationAutonomous(bot, owner, data, now);
-                } else {
-                    if (data.activeCivilTask != null && data.activeCivilTask.leaderDirected) {
-                        stepDirectedCivilTask(bot, owner, data, now);
-                    } else {
-                        bot.setAI(false);
-                        followOwnerInNeatRows(bot, owner, data, now);
-                    }
+                    continue;
                 }
+
+                // Пріоритет 7: Звичайне перебування у строю
+                bot.setAI(false);
+                followOwnerInNeatRows(bot, owner, data, now);
+
             } catch (Throwable t) {
                 getLogger().warning("Ошибка в tickBots для бота " + botId + ": " + t.getMessage());
             }
@@ -2051,7 +2144,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (delivered) {
                 data.activeCivilTask = null;
                 data.recordAction("Доставил ресурсы лидеру");
-                followOwnerInNeatRows(bot, owner, data, now);
+                data.restoreContextAfterInterruption();
                 return;
             }
         }
@@ -2068,7 +2161,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         if (!acted) {
             data.activeCivilTask = null;
-            followOwnerInNeatRows(bot, owner, data, now);
+            data.restoreContextAfterInterruption();
         }
     }
 
@@ -2193,7 +2286,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Block below = bot.getLocation().clone().add(0, -1, 0).getBlock();
         if (below.getType() == Material.BEDROCK || below.getY() <= world.getMinHeight()) {
             data.diggingToBase = false;
-            data.state = data.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+            data.restoreContextAfterInterruption();
             restoreSwordToHand(bot, data);
             return;
         }
@@ -2257,6 +2350,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (now - data.appleEatStartMs >= APPLE_EAT_DURATION_MS) {
             data.goldenApples--;
             data.eatingApple = false;
+            data.lastAppleFinishedMs = now;
 
             double maxHp = BOT_NORMAL_HP;
             AttributeInstance attr = bot.getAttribute(Attribute.MAX_HEALTH);
@@ -2459,6 +2553,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         List<NullBot> list = new ArrayList<>();
         for (NullBot b : activeBots.values()) {
             if (b.ownerId.equals(ownerId) && !b.isStopped() && !b.freeMode
+                    && b.state != BotBehaviorState.COMBAT
+                    && b.state != BotBehaviorState.DIGGING
                     && (b.activeCivilTask == null || !b.activeCivilTask.leaderDirected)) {
                 list.add(b);
             }
@@ -2490,18 +2586,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private void stopHorizontalVelocity(LivingEntity bot) {
         Vector vel = bot.getVelocity();
         bot.setVelocity(new Vector(0.0, vel.getY(), 0.0));
-    }
-
-    private void assignTargetToActiveLeaderBots(UUID leaderId, LivingEntity target) {
-        if (!canBotAttackEntity(target, leaderId)) {
-            return;
-        }
-        for (NullBot botData : getActiveUnstoppedBotsByOwner(leaderId)) {
-            botData.currentTargetId = target.getUniqueId();
-            botData.diggingToBase = false;
-            botData.state = BotBehaviorState.COMBAT;
-            botData.recordAction("Перешёл в бой против " + target.getName());
-        }
     }
 
     private List<NullBot> getBotsByOwner(UUID ownerId) {
@@ -2586,8 +2670,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return copy;
     }
 
-    // ==================== ENUMS & RECORDS ====================
-
     private enum BotBehaviorState {
         FOLLOW,
         WATCH_STOP,
@@ -2635,6 +2717,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         RESOURCE_GRANT,
         RESOURCE_DENY,
         TRADE_OFFER,
+        TRADE_COUNTER,
         TRADE_ACCEPT,
         TRADE_DECLINE,
         LEADER_COMMAND,
@@ -2713,9 +2796,21 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         boolean diggingToBase;
         long forcedFollowTickUntilMs;
 
+        // Збереження попереднього стану при виході зі строю або перериванні задачі
+        BotBehaviorState savedStateBeforeInterruption;
+        CivilTask savedTaskBeforeInterruption;
+        boolean savedFreeModeBeforeInterruption;
+        boolean hasSavedContext;
+
+        // Координація в бою
+        double combatOrbitAngle = 0.0;
+        int combatSlotIndex = 0;
+        int combatSquadCount = 1;
+
         boolean eatingApple;
         long appleEatStartMs;
         long lastAppleEffectMs;
+        long lastAppleFinishedMs;
         ItemStack previousMainHand;
 
         long lastCobwebMs;
@@ -2738,6 +2833,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Profession temporaryProfession;
         CivilTask activeCivilTask;
         TradeProposal pendingTradeOffer;
+        long pendingTradeExpiresMs;
         Location wanderTarget;
         long wanderDeadlineMs;
         String lastBattleMemory = "Последняя стычка прошла в напряжении";
@@ -2764,6 +2860,33 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         Profession getEffectiveProfession() {
             return temporaryProfession != null ? temporaryProfession : primaryProfession;
+        }
+
+        void saveContextBeforeInterruption() {
+            if (hasSavedContext) {
+                return;
+            }
+            this.savedStateBeforeInterruption = this.state;
+            this.savedTaskBeforeInterruption = this.activeCivilTask;
+            this.savedFreeModeBeforeInterruption = this.freeMode;
+            this.hasSavedContext = true;
+        }
+
+        void restoreContextAfterInterruption() {
+            if (!hasSavedContext) {
+                this.state = this.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+                return;
+            }
+            this.freeMode = this.savedFreeModeBeforeInterruption;
+            if (this.savedTaskBeforeInterruption != null && !this.savedTaskBeforeInterruption.isComplete()) {
+                this.activeCivilTask = this.savedTaskBeforeInterruption;
+            }
+            this.state = (this.savedStateBeforeInterruption != null && this.savedStateBeforeInterruption != BotBehaviorState.COMBAT)
+                    ? this.savedStateBeforeInterruption
+                    : (this.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW);
+            this.savedStateBeforeInterruption = null;
+            this.savedTaskBeforeInterruption = null;
+            this.hasSavedContext = false;
         }
 
         void recordAction(String entry) {
@@ -2880,8 +3003,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== DIGITAL DICTIONARY, ENCODER & DECODER ====================
-
     private static final class DigitalDictionary {
         private final Map<String, Integer> tokenToCode = new LinkedHashMap<>();
         private final Map<Integer, String> codeToToken = new HashMap<>();
@@ -2902,12 +3023,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             register(302, "GRANT");
             register(303, "DENY");
             register(304, "TRADE_OFFER");
-            register(305, "TRADE_ACCEPT");
-            register(306, "TRADE_DECLINE");
-            register(307, "COMMAND");
-            register(308, "CLARIFY");
-            register(309, "BANTER");
-            register(310, "COMBAT");
+            register(305, "TRADE_COUNTER");
+            register(306, "TRADE_ACCEPT");
+            register(307, "TRADE_DECLINE");
+            register(308, "COMMAND");
+            register(309, "CLARIFY");
+            register(310, "BANTER");
+            register(311, "COMBAT");
 
             register(401, "BUILD_BRIDGE");
             register(402, "BUILD_PASSAGE");
@@ -2944,23 +3066,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             register(515, "WHEAT_SEEDS");
             register(516, "ROTTEN_FLESH");
             register(517, "BONE");
-
-            register(601, "NEED_BLOCKS");
-            register(602, "NEED_TOOLS");
-            register(603, "NEED_FOOD");
-            register(604, "NEED_DEFENSE");
-            register(605, "PRIORITY_LOW");
-            register(606, "PRIORITY_NORMAL");
-            register(607, "PRIORITY_HIGH");
-            register(608, "PRIORITY_CRITICAL");
-
-            register(701, "EMOTION_CALM");
-            register(702, "EMOTION_ALERT");
-            register(703, "EMOTION_CONFIDENT");
-            register(704, "EMOTION_CAUTIOUS");
-            register(705, "MEMORY_BATTLE");
-            register(706, "WISHLIST_BUY");
-            register(707, "PLAN_NEXT");
         }
 
         private void register(int code, String token) {
@@ -2968,12 +3073,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             codeToToken.put(code, token);
         }
 
-        int codeOf(String token) {
-            return tokenToCode.getOrDefault(token, 999);
+        String tokenOf(int code) {
+            return codeToToken.getOrDefault(code, "UNKNOWN");
         }
 
-        String tokenOf(int code) {
-            return codeToToken.getOrDefault(code, "UNKNOWN_" + code);
+        int codeOf(String token) {
+            return tokenToCode.getOrDefault(token, 999);
         }
 
         int codeForMaterial(Material mat) {
@@ -3000,29 +3105,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             };
         }
 
-        Material materialForCode(int code) {
-            return switch (code) {
-                case 501 -> Material.COBBLESTONE;
-                case 502 -> Material.OAK_PLANKS;
-                case 503 -> Material.OAK_LOG;
-                case 504 -> Material.RAW_IRON;
-                case 505 -> Material.IRON_INGOT;
-                case 506 -> Material.COAL;
-                case 507 -> Material.BREAD;
-                case 508 -> Material.GOLDEN_APPLE;
-                case 509 -> Material.COBWEB;
-                case 510 -> Material.EXPERIENCE_BOTTLE;
-                case 511 -> Material.END_STONE;
-                case 512 -> Material.ENDER_PEARL;
-                case 513 -> Material.TNT;
-                case 514 -> Material.FLINT_AND_STEEL;
-                case 515 -> Material.WHEAT_SEEDS;
-                case 516 -> Material.ROTTEN_FLESH;
-                case 517 -> Material.BONE;
-                default -> Material.COBBLESTONE;
-            };
-        }
-
         int codeForProfession(Profession prof) {
             if (prof == null) return 203;
             return switch (prof) {
@@ -3030,16 +3112,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case RAIDERS -> 202;
                 case GATHERERS -> 203;
                 case FIGHTERS -> 204;
-            };
-        }
-
-        Profession professionForCode(int code) {
-            return switch (code) {
-                case 201 -> Profession.BUILDERS;
-                case 202 -> Profession.RAIDERS;
-                case 203 -> Profession.GATHERERS;
-                case 204 -> Profession.FIGHTERS;
-                default -> Profession.GATHERERS;
             };
         }
 
@@ -3063,29 +3135,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case GATHER_CROPS -> 415;
                 case GATHER_MOBS -> 416;
                 case GUARD_LEADER -> 417;
-            };
-        }
-
-        CivilTaskKind taskForCode(int code) {
-            return switch (code) {
-                case 401 -> CivilTaskKind.BUILD_BRIDGE;
-                case 402 -> CivilTaskKind.BUILD_PASSAGE;
-                case 403 -> CivilTaskKind.BUILD_SHELTER;
-                case 404 -> CivilTaskKind.REPAIR_STRUCTURE;
-                case 405 -> CivilTaskKind.RAID_GRIEF;
-                case 406 -> CivilTaskKind.RAID_TNT;
-                case 407 -> CivilTaskKind.RAID_BREAK;
-                case 408 -> CivilTaskKind.RAID_BURN;
-                case 409 -> CivilTaskKind.RAID_DIG;
-                case 410 -> CivilTaskKind.RAID_LOOT;
-                case 411 -> CivilTaskKind.GATHER_IRON;
-                case 412 -> CivilTaskKind.GATHER_WOOD;
-                case 413 -> CivilTaskKind.GATHER_COAL;
-                case 414 -> CivilTaskKind.GATHER_FOOD;
-                case 415 -> CivilTaskKind.GATHER_CROPS;
-                case 416 -> CivilTaskKind.GATHER_MOBS;
-                case 417 -> CivilTaskKind.GUARD_LEADER;
-                default -> CivilTaskKind.GATHER_IRON;
             };
         }
     }
@@ -3122,19 +3171,23 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     mat, clampedAmt, accepted ? "Поделился из запасов" : "Бережёт резерв", 2, summary);
         }
 
-        DigitalPacket encodeTradeOffer(NullBot proposer, NullBot target, Material offerMat, int offerAmt, Material reqMat, int reqAmt) {
+        DigitalPacket encodeTradeOffer(NullBot proposer, NullBot target, Material offerMat, int offerAmt, Material reqMat, int reqAmt, boolean isCounter) {
+            int code = dict.codeOf(isCounter ? "TRADE_COUNTER" : "TRADE_OFFER");
             String cipher = String.format(Locale.ROOT, "%d%03d%02d%03d%02d",
-                    dict.codeOf("TRADE_OFFER"),
+                    code,
                     dict.codeForMaterial(offerMat), Math.min(99, Math.max(1, offerAmt)),
                     dict.codeForMaterial(reqMat), Math.min(99, Math.max(1, reqAmt)));
-            String summary = "предлагает обмен: " + offerAmt + "x " + formatMaterialName(offerMat)
+            String prefix = isCounter ? "встречное предложение обмена: " : "предлагает обмен: ";
+            String summary = prefix + offerAmt + "x " + formatMaterialName(offerMat)
                     + " на " + reqAmt + "x " + formatMaterialName(reqMat) + " (" + target.personaName + ")";
-            return new DigitalPacket(cipher, MessageIntent.TRADE_OFFER, proposer.personaName, target.personaName,
-                    proposer.getEffectiveProfession(), null, offerMat, offerAmt, "Бартер", 2, summary);
+            return new DigitalPacket(cipher, isCounter ? MessageIntent.TRADE_COUNTER : MessageIntent.TRADE_OFFER,
+                    proposer.personaName, target.personaName, proposer.getEffectiveProfession(), null,
+                    offerMat, offerAmt, isCounter ? "Встречный бартер" : "Бартер", 2, summary);
         }
 
         DigitalPacket encodeTradeResult(NullBot actor, NullBot partner, boolean accepted, String detail) {
-            String cipher = String.valueOf(dict.codeOf(accepted ? "TRADE_ACCEPT" : "TRADE_DECLINE")) + Math.abs(detail.hashCode() % 900 + 100);
+            String cipher = String.valueOf(dict.codeOf(accepted ? "TRADE_ACCEPT" : "TRADE_DECLINE"))
+                    + String.format(Locale.ROOT, "%03d", Math.abs(detail.hashCode() % 900 + 100));
             return new DigitalPacket(cipher, accepted ? MessageIntent.TRADE_ACCEPT : MessageIntent.TRADE_DECLINE,
                     actor.personaName, partner.personaName, actor.getEffectiveProfession(), null,
                     null, 0, detail, 2, detail);
@@ -3151,13 +3204,23 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         DigitalPacket encodeClarification(String botName, String reason) {
-            String cipher = String.valueOf(dict.codeOf("CLARIFY")) + Math.abs(reason.hashCode() % 900 + 100);
+            String cipher = String.valueOf(dict.codeOf("CLARIFY"))
+                    + String.format(Locale.ROOT, "%03d", Math.abs(reason.hashCode() % 900 + 100));
             return new DigitalPacket(cipher, MessageIntent.CLARIFY_NEEDED, botName, "LEADER",
                     null, null, null, 0, reason, 4, "уточняет приказ: " + reason);
         }
 
+        DigitalPacket encodeCombatAlert(NullBot bot, LivingEntity target, String reason) {
+            String cipher = String.valueOf(dict.codeOf("COMBAT"))
+                    + String.format(Locale.ROOT, "%03d", Math.abs(target.getUniqueId().hashCode() % 900 + 100));
+            return new DigitalPacket(cipher, MessageIntent.COMBAT_ALERT, bot.personaName, "SQUAD",
+                    bot.getEffectiveProfession(), null, null, 0, reason, 4,
+                    "боевой режим по цели " + target.getName() + " (" + reason + ")");
+        }
+
         DigitalPacket encodeSocialBanter(NullBot speaker, String text) {
-            String cipher = String.valueOf(dict.codeOf("BANTER")) + Math.abs((speaker.personaName + text).hashCode() % 9000 + 1000);
+            String cipher = String.valueOf(dict.codeOf("BANTER"))
+                    + String.format(Locale.ROOT, "%04d", Math.abs((speaker.personaName + text).hashCode() % 9000 + 1000));
             return new DigitalPacket(cipher, MessageIntent.SOCIAL_BANTER, speaker.personaName, "SQUAD",
                     speaker.getEffectiveProfession(), null, null, 0, text, 1, text);
         }
@@ -3208,13 +3271,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         String decodeToRussian(DigitalPacket packet) {
             if (!isValidPacket(packet)) {
-                return "повреждённый цифровой пакет";
+                return "некорректное цифровое сообщение";
             }
-            return "[" + packet.numericCipher() + "] " + packet.summaryText();
+            return packet.summaryText();
         }
     }
-
-    // ==================== RESOURCE TRANSFER & ATOMIC BOT TRADING ====================
 
     private final class ResourceTransfer {
         int decideGrantAmount(NullBot giver, NullBot receiver, Material mat, int requestedAmount) {
@@ -3299,60 +3360,109 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         void evaluateAndExecuteTrade(NullBot proposer, NullBot responder, TradeProposal proposal, long now) {
             if (proposer == null || responder == null || proposal == null) return;
-            if (proposer.getItemCount(proposal.offerMaterial()) < proposal.offerAmount()) return;
-            if (responder.getItemCount(proposal.requestMaterial()) < proposal.requestAmount()) return;
 
-            int responderRequestCount = responder.getItemCount(proposal.requestMaterial());
-            boolean responderNeedsOffer = responder.getItemCount(proposal.offerMaterial()) < 16;
-            boolean responderHasSurplus = responderRequestCount > proposal.requestAmount() + 8;
+            // Очищаємо прострочені запити, щоб нічого не зависало
+            if (proposer.pendingTradeOffer != null && now > proposer.pendingTradeExpiresMs) {
+                proposer.pendingTradeOffer = null;
+            }
+            if (responder.pendingTradeOffer != null && now > responder.pendingTradeExpiresMs) {
+                responder.pendingTradeOffer = null;
+            }
 
-            if (!responderNeedsOffer || !responderHasSurplus) {
-                DigitalPacket decline = digitalEncoder.encodeTradeResult(responder, proposer, false,
-                        "отклонил обмен с " + proposer.personaName + " (нужен резерв " + DigitalEncoder.formatMaterialName(proposal.requestMaterial()) + ")");
-                if (digitalDecoder.isValidPacket(decline)) {
-                    proposer.recordAction("Обмен отклонён: " + proposal.offerMaterial().name());
+            proposer.pendingTradeOffer = proposal;
+            proposer.pendingTradeExpiresMs = now + 8_000L;
+
+            if (proposer.getItemCount(proposal.offerMaterial()) < proposal.offerAmount()) {
+                proposer.pendingTradeOffer = null;
+                return;
+            }
+
+            int responderHasReq = responder.getItemCount(proposal.requestMaterial());
+            boolean responderNeedsOffer = responder.getItemCount(proposal.offerMaterial()) < 24;
+            boolean responderCanSpareReq = responderHasReq >= proposal.requestAmount() + 4;
+
+            // 1. Пряме прийняття пропозиції
+            if (responderNeedsOffer && responderCanSpareReq) {
+                if (executeAtomicSwap(proposer, responder, proposal.offerMaterial(), proposal.offerAmount(),
+                        proposal.requestMaterial(), proposal.requestAmount())) {
+                    proposer.pendingTradeOffer = null;
+                    responder.pendingTradeOffer = null;
+                    DigitalPacket accept = digitalEncoder.encodeTradeResult(responder, proposer, true,
+                            "обменялись: " + proposal.offerAmount() + "x " + DigitalEncoder.formatMaterialName(proposal.offerMaterial())
+                                    + " <-> " + proposal.requestAmount() + "x " + DigitalEncoder.formatMaterialName(proposal.requestMaterial()));
+                    sendLeaderFeed(responder, digitalDecoder.decodeToRussian(accept), now);
                 }
                 return;
             }
 
-            // Атомарная проверка перед списанием обоих сторон
-            if (proposer.getItemCount(proposal.offerMaterial()) < proposal.offerAmount()
-                    || responder.getItemCount(proposal.requestMaterial()) < proposal.requestAmount()) {
-                return;
+            // 2. Зустрічна пропозиція (альтернативний обмін зі списку/запасів відповідача)
+            Material counterWant = findMaterialProposerCanGive(proposer, proposal.offerMaterial());
+            if (counterWant != null && responder.getAvailableToShare(counterWant) >= 4 && responderNeedsOffer) {
+                int counterOfferAmt = Math.min(6, responder.getAvailableToShare(counterWant));
+                int proposerAskAmt = Math.min(proposal.offerAmount(), proposer.getAvailableToShare(proposal.offerMaterial()));
+                if (counterOfferAmt > 0 && proposerAskAmt > 0) {
+                    DigitalPacket counterPkt = digitalEncoder.encodeTradeOffer(
+                            responder, proposer, counterWant, counterOfferAmt, proposal.offerMaterial(), proposerAskAmt, true);
+                    if (digitalDecoder.isValidPacket(counterPkt)
+                            && executeAtomicSwap(responder, proposer, counterWant, counterOfferAmt, proposal.offerMaterial(), proposerAskAmt)) {
+                        proposer.pendingTradeOffer = null;
+                        responder.pendingTradeOffer = null;
+                        sendLeaderFeed(responder, "встречный обмен принят: " + counterOfferAmt + "x "
+                                + DigitalEncoder.formatMaterialName(counterWant) + " на " + proposerAskAmt + "x "
+                                + DigitalEncoder.formatMaterialName(proposal.offerMaterial()) + " с " + proposer.personaName + ".", now);
+                        return;
+                    }
+                }
             }
 
-            boolean tookFromProposer = proposer.removeItem(proposal.offerMaterial(), proposal.offerAmount());
-            boolean tookFromResponder = responder.removeItem(proposal.requestMaterial(), proposal.requestAmount());
-
-            if (!tookFromProposer || !tookFromResponder) {
-                if (tookFromProposer) proposer.addBackpackItem(proposal.offerMaterial(), proposal.offerAmount());
-                if (tookFromResponder) responder.addBackpackItem(proposal.requestMaterial(), proposal.requestAmount());
-                return;
+            // 3. Відмова і звільнення стану
+            proposer.pendingTradeOffer = null;
+            responder.pendingTradeOffer = null;
+            DigitalPacket decline = digitalEncoder.encodeTradeResult(responder, proposer, false,
+                    "отклонил обмен с " + proposer.personaName + " (недостаточно свободного ресурса "
+                            + DigitalEncoder.formatMaterialName(proposal.requestMaterial()) + ")");
+            if (digitalDecoder.isValidPacket(decline)) {
+                proposer.recordAction("Обмен отклонён: " + proposal.offerMaterial().name());
             }
+        }
 
-            boolean gaveToResponder = responder.addBackpackItem(proposal.offerMaterial(), proposal.offerAmount());
-            boolean gaveToProposer = proposer.addBackpackItem(proposal.requestMaterial(), proposal.requestAmount());
-
-            if (!gaveToResponder || !gaveToProposer) {
-                if (gaveToResponder) responder.removeItem(proposal.offerMaterial(), proposal.offerAmount());
-                if (gaveToProposer) proposer.removeItem(proposal.requestMaterial(), proposal.requestAmount());
-                proposer.addBackpackItem(proposal.offerMaterial(), proposal.offerAmount());
-                responder.addBackpackItem(proposal.requestMaterial(), proposal.requestAmount());
-                return;
+        private Material findMaterialProposerCanGive(NullBot proposer, Material exclude) {
+            for (Map.Entry<Material, Integer> entry : proposer.backpack.entrySet()) {
+                if (entry.getKey() != exclude && entry.getValue() >= 6) {
+                    return entry.getKey();
+                }
             }
+            return null;
+        }
 
-            proposer.recordAction("Обменял " + proposal.offerAmount() + "x " + proposal.offerMaterial().name()
-                    + " на " + proposal.requestAmount() + "x " + proposal.requestMaterial().name());
-            responder.recordAction("Принял обмен от " + proposer.personaName);
-
-            DigitalPacket accept = digitalEncoder.encodeTradeResult(responder, proposer, true,
-                    "обменялись: " + proposal.offerAmount() + "x " + DigitalEncoder.formatMaterialName(proposal.offerMaterial())
-                            + " <-> " + proposal.requestAmount() + "x " + DigitalEncoder.formatMaterialName(proposal.requestMaterial()));
-            sendLeaderFeed(responder, digitalDecoder.decodeToRussian(accept), now);
+        private boolean executeAtomicSwap(NullBot giveA, NullBot giveB,
+                                          Material matA, int amtA,
+                                          Material matB, int amtB) {
+            if (amtA <= 0 || amtB <= 0) return false;
+            if (giveA.getItemCount(matA) < amtA || giveB.getItemCount(matB) < amtB) {
+                return false;
+            }
+            boolean removedA = giveA.removeItem(matA, amtA);
+            boolean removedB = giveB.removeItem(matB, amtB);
+            if (!removedA || !removedB) {
+                if (removedA) giveA.addBackpackItem(matA, amtA);
+                if (removedB) giveB.addBackpackItem(matB, amtB);
+                return false;
+            }
+            boolean addedToB = giveB.addBackpackItem(matA, amtA);
+            boolean addedToA = giveA.addBackpackItem(matB, amtB);
+            if (!addedToB || !addedToA) {
+                if (addedToB) giveB.removeItem(matA, amtA);
+                if (addedToA) giveA.removeItem(matB, amtB);
+                giveA.addBackpackItem(matA, amtA);
+                giveB.addBackpackItem(matB, amtB);
+                return false;
+            }
+            giveA.recordAction("Обмен: отдал " + amtA + "x " + matA.name() + ", получил " + amtB + "x " + matB.name());
+            giveB.recordAction("Обмен: отдал " + amtB + "x " + matB.name() + ", получил " + amtA + "x " + matA.name());
+            return true;
         }
     }
-
-    // ==================== ITEM PICKUP ====================
 
     private final class ItemPickup {
         void stepPickup(Zombie bot, NullBot data, long now) {
@@ -3361,7 +3471,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             World world = bot.getWorld();
             Item nearest = null;
-            double bestDistSq = 16.0; // 4 blocks
+            double bestDistSq = 16.0;
 
             for (Entity entity : world.getNearbyEntities(bot.getLocation(), 4.0, 2.5, 4.0)) {
                 if (!(entity instanceof Item itemEntity) || !itemEntity.isValid() || itemEntity.isDead()) {
@@ -3408,8 +3518,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             };
         }
     }
-
-    // ==================== WORK WEB ====================
 
     private final class WorkWeb {
         private final EnumMap<Profession, Integer> weights = new EnumMap<>(Profession.class);
@@ -3461,26 +3569,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return Profession.GATHERERS;
         }
 
-        void beginTemporaryCombatForAll(UUID ownerId, LivingEntity target, long now) {
-            for (NullBot bot : getActiveUnstoppedBotsByOwner(ownerId)) {
-                if (bot.temporaryProfession == null) {
-                    bot.temporaryProfession = bot.primaryProfession;
-                }
-                bot.currentTargetId = target.getUniqueId();
-                bot.state = BotBehaviorState.COMBAT;
-            }
-        }
-
         void restoreAfterCombatIfNeeded(NullBot bot, long now) {
             if (bot.temporaryProfession != null && bot.currentTargetId == null) {
                 bot.temporaryProfession = null;
-                bot.state = bot.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
                 bot.recordAction("Вернулся к профессии " + bot.primaryProfession.russianLabel);
             }
         }
     }
-
-    // ==================== BUILDER AI ====================
 
     private final class BuilderAI {
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
@@ -3519,7 +3614,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (!data.deniedMaterialsThisCycle.contains(Material.COBBLESTONE)) {
                     digitalCommunication.requestMissingResource(bot, data, Material.COBBLESTONE, 32, "нехватка блоков на стройке", 4, now);
                 }
-                return true;
+                if (pickBuilderMaterial(data) == null) {
+                    return true;
+                }
+                blockMat = pickBuilderMaterial(data);
             }
 
             if (task.plannedSpots.isEmpty()) {
@@ -3573,8 +3671,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== RAIDER AI ====================
-
     private final class RaiderAI {
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
             if (now - data.lastWorkStepMs < 1_600L) {
@@ -3604,8 +3700,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             Block targetBlock = findBreakableBlockNearby(bot, owner, 5);
             if (targetBlock == null) {
-                Location anchor = owner != null ? owner.getLocation() : bot.getLocation();
                 wanderNaturallyNearAnchor(bot, owner, data, now);
+                Location anchor = owner != null ? owner.getLocation() : bot.getLocation();
                 if (bot.getLocation().distanceSquared(anchor) > 400.0) {
                     task.completedCount = task.targetAmount;
                 }
@@ -3699,8 +3795,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== GATHERER AI ====================
-
     private final class GathererAI {
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
             if (now - data.lastWorkStepMs < 1_300L) {
@@ -3728,7 +3822,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             if (task.kind == CivilTaskKind.GATHER_MOBS) {
                 LivingEntity mob = findNearbyHostileMob(bot, 14.0);
-                if (mob != null) {
+                if (mob != null && canBotAttackEntity(mob, data.ownerId)) {
                     data.currentTargetId = mob.getUniqueId();
                     data.state = BotBehaviorState.COMBAT;
                     bot.setAI(true);
@@ -3769,8 +3863,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== FIGHTER AI ====================
-
     private final class FighterAI {
         LivingEntity findHostileTarget(Zombie bot, NullBot data) {
             double bestDistSq = AGGRO_RANGE_SQ;
@@ -3792,6 +3884,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         boolean stepPatrol(Zombie bot, Player owner, NullBot data, long now) {
             LivingEntity hostile = findHostileTarget(bot, data);
             if (hostile != null) {
+                data.saveContextBeforeInterruption();
                 data.currentTargetId = hostile.getUniqueId();
                 data.state = BotBehaviorState.COMBAT;
                 bot.setAI(true);
@@ -3804,9 +3897,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         void stepCombat(Zombie bot, LivingEntity target, NullBot data, long now) {
             if (!canBotAttackEntity(target, data.ownerId)) {
                 data.currentTargetId = null;
+                bot.setTarget(null);
                 bot.setAI(false);
                 bot.setVelocity(new Vector(0, 0, 0));
                 workWeb.restoreAfterCombatIfNeeded(data, now);
+                data.restoreContextAfterInterruption();
                 return;
             }
 
@@ -3836,6 +3931,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Location botLoc = bot.getLocation();
             Location targetLoc = target.getLocation();
 
+            // Координована точка підходу навколо цілі, щоб бійці не злипалися
+            double orbitRadius = Math.min(1.6, 0.9 + data.combatSquadCount * 0.12);
+            Location approachPoint = targetLoc.clone().add(
+                    Math.cos(data.combatOrbitAngle) * orbitRadius,
+                    0.0,
+                    Math.sin(data.combatOrbitAngle) * orbitRadius
+            );
+
             Vector toTarget = targetLoc.toVector().subtract(botLoc.toVector());
             if (toTarget.lengthSquared() > 0.0001) {
                 Location lookAt = botLoc.clone().setDirection(toTarget);
@@ -3845,7 +3948,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             double distSq = botLoc.distanceSquared(targetLoc);
 
             if (distSq > MELEE_HIT_RANGE_SQ) {
-                moveBotToward(bot, targetLoc, hardcoreMode.isActive() ? 0.38 : 0.34);
+                Location moveDest = distSq > 9.0 ? approachPoint : targetLoc;
+                moveBotToward(bot, moveDest, hardcoreMode.isActive() ? 0.38 : 0.34);
             } else {
                 stopHorizontalVelocity(bot);
                 if (now - data.lastAttackMs >= 650L) {
@@ -3860,8 +3964,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
     }
-
-    // ==================== HARDCORE MODE ====================
 
     private final class HardcoreMode {
         private boolean active = false;
@@ -3879,6 +3981,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             for (NullBot bot : activeBots.values()) {
                 bot.stopGroupId = null;
+                bot.saveContextBeforeInterruption();
                 bot.freeMode = true;
                 bot.diggingToBase = false;
                 if (bot.temporaryProfession == null) {
@@ -3947,7 +4050,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.hardcoreApplied = false;
             data.temporaryProfession = null;
             data.currentTargetId = null;
-            data.state = data.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+            data.restoreContextAfterInterruption();
             data.recordAction("Вышел из HARDCORE MODE");
         }
 
@@ -3984,8 +4087,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
     }
-
-    // ==================== DIGITAL COMMUNICATION ====================
 
     private final class DigitalCommunication {
         void requestMissingResource(Zombie bot, NullBot requester, Material mat, int amount, String reason, int priority, long now) {
@@ -4050,7 +4151,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             Material surplusMat = null;
             for (Map.Entry<Material, Integer> entry : data.backpack.entrySet()) {
-                if (entry.getKey() != neededMat && entry.getValue() >= 16) {
+                if (entry.getKey() != neededMat && entry.getValue() >= 12) {
                     surplusMat = entry.getKey();
                     break;
                 }
@@ -4061,13 +4162,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             for (NullBot partner : activeBots.values()) {
                 if (partner.botId.equals(data.botId)) continue;
-                if (partner.getItemCount(neededMat) >= 12) {
+                if (partner.getAvailableToShare(neededMat) >= 4) {
                     data.lastTradeMs = now;
+                    partner.lastTradeMs = now;
+                    int offerAmt = Math.min(8, Math.max(1, data.getItemCount(surplusMat) / 2));
+                    int reqAmt = Math.min(8, Math.max(1, partner.getAvailableToShare(neededMat)));
                     TradeProposal proposal = new TradeProposal(
-                            data.botId, partner.botId, surplusMat, 8, neededMat, 8
+                            data.botId, partner.botId, surplusMat, offerAmt, neededMat, reqAmt
                     );
                     DigitalPacket offerPacket = digitalEncoder.encodeTradeOffer(
-                            data, partner, surplusMat, 8, neededMat, 8
+                            data, partner, surplusMat, offerAmt, neededMat, reqAmt, false
                     );
                     if (digitalDecoder.isValidPacket(offerPacket)) {
                         botTrading.evaluateAndExecuteTrade(data, partner, proposal, now);
@@ -4096,21 +4200,98 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             String wish = speaker.wishlist.isEmpty() ? "железо" : speaker.wishlist.get(ThreadLocalRandom.current().nextInt(speaker.wishlist.size()));
             String line = switch (ThreadLocalRandom.current().nextInt(4)) {
                 case 0 -> "обсуждает с отрядом: " + speaker.lastBattleMemory + ".";
-                case 1 -> "хочет купить/обменять ресурс: " + wish + " для следующих задач.";
+                case 1 -> "хочет обменять ресурс: " + wish + " для следующих задач.";
                 case 2 -> "делится планом: держим позиции и бережём запасы фракции.";
                 default -> "проверяет инвентарь (" + speaker.primaryProfession.russianLabel + ") и координирует действия рядом.";
             };
 
             DigitalPacket packet = digitalEncoder.encodeSocialBanter(speaker, line);
             if (digitalDecoder.isValidPacket(packet)) {
-                sendLeaderFeed(speaker, "[" + packet.numericCipher() + "] " + line, now);
+                sendLeaderFeed(speaker, digitalDecoder.decodeToRussian(packet), now);
             }
         }
     }
 
-    // ==================== LEADER COMMAND PROCESSOR ====================
-
+    /**
+     * Перетворює слова лідера на цифровий код, зчитує/розшифровує його цифровим словником
+     * і передає ботам зрозумілу команду з виводом у чат лідера російською мовою.
+     */
     private final class LeaderCommandProcessor {
+
+        String encodeLeaderWordsToDigits(String rawMessage, Integer rowsHint) {
+            String lower = rawMessage.trim().toLowerCase(Locale.ROOT);
+            int intentCode;
+            int profCode;
+            int taskCode;
+            int param = rowsHint != null ? rowsHint : 1;
+
+            if (containsAny(lower, "вы свободны", "свободны", "если что то не так", "если что-то не так", "вольный режим")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.GATHERERS);
+                taskCode = digitalDictionary.codeForTask(CivilTaskKind.GUARD_LEADER);
+                param = 2;
+            } else if (containsAny(lower, "собираемся снова в строй", "в строй", "строй", "собираемся")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.FIGHTERS);
+                taskCode = digitalDictionary.codeForTask(CivilTaskKind.GUARD_LEADER);
+                param = 1;
+            } else if (lower.equals("сделай это") || lower.equals("сделайте это") || lower.equals("ну ты понял") || lower.equals("понял?")) {
+                intentCode = digitalDictionary.codeOf("CLARIFY");
+                profCode = digitalDictionary.codeForProfession(Profession.BUILDERS);
+                taskCode = digitalDictionary.codeForTask(CivilTaskKind.BUILD_BRIDGE);
+                param = 0;
+            } else if (containsAny(lower, "копайте", "копай", "копать") && !containsAny(lower, "рейдеры", "постройку", "дом")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.BUILDERS);
+                taskCode = digitalDictionary.codeForTask(CivilTaskKind.RAID_DIG);
+                param = 16;
+            } else if (containsAny(lower, "билдеры", "строители", "мост", "укрытие", "проход", "лестниц", "почини", "ремонт")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.BUILDERS);
+                CivilTaskKind k = containsAny(lower, "укрытие", "дом", "стена") ? CivilTaskKind.BUILD_SHELTER
+                        : containsAny(lower, "проход", "лестниц") ? CivilTaskKind.BUILD_PASSAGE
+                        : containsAny(lower, "почини", "ремонт") ? CivilTaskKind.REPAIR_STRUCTURE
+                        : CivilTaskKind.BUILD_BRIDGE;
+                taskCode = digitalDictionary.codeForTask(k);
+                param = 8;
+            } else if (containsAny(lower, "рейдеры", "загрифьте", "взорвите", "сломайте", "подожгите", "разберите постройку")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.RAIDERS);
+                CivilTaskKind k = containsAny(lower, "взорвите", "tnt", "тнт") ? CivilTaskKind.RAID_TNT
+                        : containsAny(lower, "подожгите", "огонь", "подожги") ? CivilTaskKind.RAID_BURN
+                        : containsAny(lower, "сломайте", "сломай", "разбери") ? CivilTaskKind.RAID_BREAK
+                        : containsAny(lower, "собирайте блоки", "лут", "заберите блоки") ? CivilTaskKind.RAID_LOOT
+                        : CivilTaskKind.RAID_GRIEF;
+                taskCode = digitalDictionary.codeForTask(k);
+                param = 6;
+            } else if (containsAny(lower, "добыватели", "добывайте", "собирайте", "убейте зомби", "поохотьтесь")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.GATHERERS);
+                CivilTaskKind k = containsAny(lower, "дерев", "бревн", "доск") ? CivilTaskKind.GATHER_WOOD
+                        : containsAny(lower, "угол") ? CivilTaskKind.GATHER_COAL
+                        : containsAny(lower, "ед", "хлеб") ? CivilTaskKind.GATHER_FOOD
+                        : containsAny(lower, "растен", "семен", "пшениц") ? CivilTaskKind.GATHER_CROPS
+                        : containsAny(lower, "зомби", "моб") ? CivilTaskKind.GATHER_MOBS
+                        : CivilTaskKind.GATHER_IRON;
+                taskCode = digitalDictionary.codeForTask(k);
+                param = 16;
+            } else if (rowsHint != null || containsAny(lower, "стройте", "строй", "стройтесь", "постройтесь", "ряд", "ряды")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.FIGHTERS);
+                taskCode = digitalDictionary.codeForTask(CivilTaskKind.GUARD_LEADER);
+                param = rowsHint != null ? rowsHint : 2;
+            } else if (containsAny(lower, "следуйте", "следуй", "идите", "иди", "за мной")) {
+                intentCode = digitalDictionary.codeOf("COMMAND");
+                profCode = digitalDictionary.codeForProfession(Profession.FIGHTERS);
+                taskCode = digitalDictionary.codeForTask(CivilTaskKind.GUARD_LEADER);
+                param = 1;
+            } else {
+                return "";
+            }
+
+            return String.format(Locale.ROOT, "%d%03d%03d%03d", intentCode, profCode, taskCode, Math.max(0, Math.min(999, param)));
+        }
+
         void processLeaderChat(Player leader, String rawMessage) {
             String lower = rawMessage.trim().toLowerCase(Locale.ROOT);
             List<NullBot> ownedBots = getBotsByOwner(leader.getUniqueId());
@@ -4118,9 +4299,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
+            Integer rows = extractRequestedRows(lower);
+            String digits = encodeLeaderWordsToDigits(rawMessage, rows);
+            if (digits.isEmpty()) {
+                return;
+            }
+
+            // Боти зчитують цифрову послідовність і розшифровують її через цифровий словник
+            for (NullBot bot : ownedBots) {
+                bot.lastHeardLeaderDigits = digits;
+                bot.recordAction("Считал цифровое слово лидера: " + digits);
+            }
+
             long now = System.currentTimeMillis();
 
-            // 1. Свободный режим / возврат в строй по фразам лидера
             if (containsAny(lower, "вы свободны", "свободны", "если что то не так", "если что-то не так", "вольный режим")) {
                 setFreeMode(leader, true);
                 return;
@@ -4131,40 +4323,44 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
-            // 2. Явное уточнение при слишком неоднозначном приказе
             if (lower.equals("сделай это") || lower.equals("сделайте это") || lower.equals("ну ты понял") || lower.equals("понял?")) {
                 DigitalPacket clarify = digitalEncoder.encodeClarification("NULL_Squad", "уточните цель и действие (мост, укрытие, рейд, добыча)");
-                sendBotDirect(leader, "<yellow>[" + clarify.numericCipher() + "] Уточните, пожалуйста, задачу и объект.");
+                if (digitalDecoder.isValidPacket(clarify)) {
+                    sendBotDirect(leader, "<yellow>Уточните, пожалуйста, задачу и объект (мост, укрытие, рейд или добычу).");
+                }
                 return;
             }
 
-            // 3. Копание вниз к базе (сохранённая логика)
             if (containsAny(lower, "копайте", "копай", "копать") && !containsAny(lower, "рейдеры", "постройку", "дом")) {
                 for (NullBot bot : ownedBots) {
-                    bot.stopGroupId = null;
+                    if (bot.isStopped()) continue;
+                    bot.saveContextBeforeInterruption();
                     bot.currentTargetId = null;
                     bot.desiredFormationRows = null;
                     bot.activeCivilTask = null;
                     bot.diggingToBase = true;
                     bot.state = BotBehaviorState.DIGGING;
                 }
-                DigitalPacket pkt = digitalEncoder.encodeLeaderCommand(leader.getName(), Profession.BUILDERS, CivilTaskKind.RAID_DIG, Material.COBBLESTONE, 16, "Копаем вниз!");
-                sendBotDirect(leader, "[" + pkt.numericCipher() + "] Копаем!");
+                sendBotDirect(leader, "Принято по цифровому сигналу: начинаем копать вниз.");
                 return;
             }
 
-            // 4. Строители: мосты, проходы, укрытия, ремонт
             if (containsAny(lower, "билдеры", "строители", "мост", "укрытие", "проход", "лестниц", "почини", "ремонт")) {
                 CivilTaskKind kind = containsAny(lower, "укрытие", "дом", "стена") ? CivilTaskKind.BUILD_SHELTER
                         : containsAny(lower, "проход", "лестниц") ? CivilTaskKind.BUILD_PASSAGE
                         : containsAny(lower, "почини", "ремонт") ? CivilTaskKind.REPAIR_STRUCTURE
                         : CivilTaskKind.BUILD_BRIDGE;
+                String taskRu = switch (kind) {
+                    case BUILD_SHELTER -> "строительство укрытия";
+                    case BUILD_PASSAGE -> "прокладка прохода";
+                    case REPAIR_STRUCTURE -> "ремонт конструкции";
+                    default -> "строительство моста";
+                };
                 assignTaskToProfession(leader, ownedBots, Profession.BUILDERS, kind, Material.COBBLESTONE, 8, false, now,
-                        "Билдеры начали задачу: " + kind.name());
+                        "Билдеры получили задачу: " + taskRu);
                 return;
             }
 
-            // 5. Рейдеры: гриф, TNT, ломать, поджечь, копать, лутать постройку
             if (containsAny(lower, "рейдеры", "загрифьте", "взорвите", "сломайте", "подожгите", "разберите постройку")) {
                 CivilTaskKind kind = containsAny(lower, "взорвите", "tnt", "тнт") ? CivilTaskKind.RAID_TNT
                         : containsAny(lower, "подожгите", "огонь", "подожги") ? CivilTaskKind.RAID_BURN
@@ -4174,12 +4370,18 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 Material mat = kind == CivilTaskKind.RAID_TNT ? Material.TNT
                         : kind == CivilTaskKind.RAID_BURN ? Material.FLINT_AND_STEEL
                         : Material.COBBLESTONE;
+                String raidRu = switch (kind) {
+                    case RAID_TNT -> "подрыв TNT";
+                    case RAID_BURN -> "поджог цели";
+                    case RAID_BREAK -> "разрушение блоков";
+                    case RAID_LOOT -> "сбор блоков при рейде";
+                    default -> "рейд по постройке";
+                };
                 assignTaskToProfession(leader, ownedBots, Profession.RAIDERS, kind, mat, 6, false, now,
-                        "Рейдеры выдвинулись на задачу: " + kind.name());
+                        "Рейдеры начали задачу: " + raidRu);
                 return;
             }
 
-            // 6. Добыватели: железо, дерево, уголь, еда, растения, мобы + "и принесите мне"
             if (containsAny(lower, "добыватели", "добывайте", "собирайте", "убейте зомби", "поохотьтесь")) {
                 boolean bringToLeader = containsAny(lower, "и принесите мне", "принесите мне", "принеси мне");
                 CivilTaskKind kind;
@@ -4207,41 +4409,40 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     mat = Material.RAW_IRON;
                 }
                 assignTaskToProfession(leader, ownedBots, Profession.GATHERERS, kind, mat, 16, bringToLeader, now,
-                        "Добыватели начали работу (" + DigitalEncoder.formatMaterialName(mat) + (bringToLeader ? ", принесут лидеру" : "") + ")");
+                        "Добыватели начали добычу (" + DigitalEncoder.formatMaterialName(mat) + (bringToLeader ? ", принесут лидеру" : "") + ")");
                 return;
             }
 
-            // 7. Строй / следование (сохранённая логика)
-            Integer rows = extractRequestedRows(lower);
             if (rows != null || containsAny(lower, "стройте", "строй", "стройтесь", "постройтесь", "ряд", "ряды")) {
+                int targetRows = rows != null ? rows : 2;
                 for (NullBot bot : ownedBots) {
-                    bot.stopGroupId = null;
+                    if (bot.isStopped()) continue;
                     bot.currentTargetId = null;
                     bot.diggingToBase = false;
                     bot.freeMode = false;
                     bot.activeCivilTask = null;
-                    bot.desiredFormationRows = rows != null ? rows : 2;
+                    bot.hasSavedContext = false;
+                    bot.desiredFormationRows = targetRows;
                     bot.forcedFollowTickUntilMs = now + 10_000L;
                     bot.state = BotBehaviorState.FOLLOW;
                 }
-                DigitalPacket pkt = digitalEncoder.encodeLeaderCommand(leader.getName(), Profession.FIGHTERS, CivilTaskKind.GUARD_LEADER, null, rows != null ? rows : 2, "Строимся!");
-                sendBotDirect(leader, "[" + pkt.numericCipher() + "] Строимся!");
+                sendBotDirect(leader, "Выстраиваемся в строй (" + targetRows + " ряд.).");
                 return;
             }
 
             if (containsAny(lower, "следуйте", "следуй", "идите", "иди", "за мной")) {
                 for (NullBot bot : ownedBots) {
-                    bot.stopGroupId = null;
+                    if (bot.isStopped()) continue;
                     bot.currentTargetId = null;
                     bot.diggingToBase = false;
                     bot.freeMode = false;
                     bot.activeCivilTask = null;
+                    bot.hasSavedContext = false;
                     bot.desiredFormationRows = null;
                     bot.forcedFollowTickUntilMs = now + 10_000L;
                     bot.state = BotBehaviorState.FOLLOW;
                 }
-                DigitalPacket pkt = digitalEncoder.encodeLeaderCommand(leader.getName(), Profession.FIGHTERS, CivilTaskKind.GUARD_LEADER, null, 1, "Следуем!");
-                sendBotDirect(leader, "[" + pkt.numericCipher() + "] Следуем!");
+                sendBotDirect(leader, "Следуем за вами.");
             }
         }
 
@@ -4252,7 +4453,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             for (NullBot bot : ownedBots) {
                 if (bot.isStopped()) continue;
                 if (bot.primaryProfession == targetProf || assigned == 0) {
-                    bot.stopGroupId = null;
+                    bot.saveContextBeforeInterruption();
                     bot.diggingToBase = false;
                     bot.deniedMaterialsThisCycle.clear();
                     bot.activeCivilTask = new CivilTask(kind, true, deliverToLeader, mat, amount, new ArrayList<>());
@@ -4263,6 +4464,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (assigned == 0) {
                 for (NullBot bot : ownedBots) {
                     if (bot.isStopped()) continue;
+                    bot.saveContextBeforeInterruption();
                     bot.diggingToBase = false;
                     bot.deniedMaterialsThisCycle.clear();
                     bot.activeCivilTask = new CivilTask(kind, true, deliverToLeader, mat, amount, new ArrayList<>());
@@ -4272,14 +4474,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
             DigitalPacket pkt = digitalEncoder.encodeLeaderCommand(leader.getName(), targetProf, kind, mat, amount, summary);
-            sendBotDirect(leader, "<green>[" + pkt.numericCipher() + "] " + summary + " (" + assigned + " ботов)");
+            if (digitalDecoder.isValidPacket(pkt)) {
+                sendBotDirect(leader, "<green>" + digitalDecoder.decodeToRussian(pkt) + " (" + assigned + " ботов)");
+            }
         }
 
         void setFreeMode(Player leader, boolean enabled) {
             List<NullBot> owned = getBotsByOwner(leader.getUniqueId());
             int count = 0;
             for (NullBot bot : owned) {
-                bot.stopGroupId = null;
+                if (bot.isStopped()) continue;
                 bot.freeMode = enabled;
                 bot.diggingToBase = false;
                 if (enabled) {
@@ -4287,6 +4491,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     bot.recordAction("Перешёл в свободный режим по приказу лидера");
                 } else {
                     bot.activeCivilTask = null;
+                    bot.hasSavedContext = false;
                     bot.state = BotBehaviorState.FOLLOW;
                     bot.forcedFollowTickUntilMs = System.currentTimeMillis() + 10_000L;
                     bot.recordAction("Вернулся в строй по приказу лидера");
@@ -4294,11 +4499,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 count++;
             }
             if (enabled) {
-                DigitalPacket pkt = digitalEncoder.encodeLeaderCommand(leader.getName(), Profession.GATHERERS, CivilTaskKind.GUARD_LEADER, null, count, "Свободный режим включён");
-                sendBotDirect(leader, "<green>[" + pkt.numericCipher() + "] Нулли свободны (" + count + "). Позову, если что-то пойдёт не так.");
+                sendBotDirect(leader, "<green>Нулли свободны (" + count + "). Позову, если что-то пойдёт не так.");
             } else {
-                DigitalPacket pkt = digitalEncoder.encodeLeaderCommand(leader.getName(), Profession.FIGHTERS, CivilTaskKind.GUARD_LEADER, null, count, "Возврат в строй");
-                sendBotDirect(leader, "<green>[" + pkt.numericCipher() + "] Собираемся снова в строй (" + count + " ботов)!");
+                sendBotDirect(leader, "<green>Собираемся снова в строй (" + count + " ботов).");
             }
         }
     }
