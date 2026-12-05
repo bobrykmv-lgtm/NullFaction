@@ -777,7 +777,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
-        Player deadPlayer = event.getPlayer();
+        Player deadPlayer = event.getEntity();
         if (isStrictLeaderPlayer(deadPlayer) && botBrain != null) {
             botBrain.activateHardcoreMode(deadPlayer, System.currentTimeMillis());
         }
