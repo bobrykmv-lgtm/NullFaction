@@ -1,17 +1,20 @@
 name: ChaosNull
-version: 1.0.0
+version: 1.1.0
 main: gg.chaossmp.chaosnull.ChaosNullPlugin
 api-version: "1.21"
 folia-supported: true
-description: Фракція та боти NULL для ChaosSMP
+description: Фракція та автономні ШІ-боти NULL з індивідуальним мозком (NullBotBrain) для ChaosSMP
 
 commands:
   chaosnull:
-    description: Основна команда фракції та ботів NULL
-    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot>
+    description: Основна команда фракції, мозку та ботів NULL
+    usage: /<command> <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot|brain|order|reload> [args...]
     aliases: [cnull, null]
 
 permissions:
   chaosnull.use:
     description: Доступ до основних команд ChaosNull
+    default: op
+  chaosnull.admin:
+    description: Повний доступ до керування мозком, наказами та конфігурацією ботів
     default: op
