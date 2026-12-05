@@ -1,0 +1,68 @@
+# Шаблони персональних файлів бота (config.yml, profile.yml, brainbote.yml)
+config-template:
+  ai-difficulty: "VETERAN"
+  decision-interval-ticks: 5
+  search-radius: 24
+  movement:
+    max-step-height: 1.25
+    can-open-doors: true
+    avoid-lava: true
+    avoid-deep-drops: true
+    drop-hazard-threshold: 4
+    personal-spacing: 2.2
+    column-spacing: 2.6
+    max-stuck-attempts: 4
+  combat:
+    engage-range: 18.0
+    preferred-range: 2.8
+    use-shield: true
+    protect-leader: true
+    protect-allies: true
+  profession-settings:
+    build-step-delay-ticks: 6
+    raid-check-allied-territory: true
+    gather-delivery-radius: 16
+
+profile-template:
+  name: "UnknownBot"
+  profession: "PVPnull"
+  purpose: "Автономний боєць фракції NULL"
+  created-at: ""
+  world: ""
+  current-coords:
+    x: 0.0
+    y: 64.0
+    z: 0.0
+  last-known-coords:
+    x: 0.0
+    y: 64.0
+    z: 0.0
+  health: 20.0
+  max-health: 20.0
+  inventory-summary: []
+  equipment-summary: []
+  allies: []
+  current-target: "NONE"
+  last-action: "SPAWNED"
+  previous-task: "NONE"
+  status: "IDLE"
+  traits:
+    courage: 0.8
+    discipline: 0.9
+    teamwork: 0.85
+
+brainbote-template:
+  recent-thoughts: []
+  current-plan: "Очікування наказів або аналіз навколишнього середовища"
+  future-plans: []
+  active-tasks: []
+  previous-tasks: []
+  recent-decisions: []
+  decision-reasons: []
+  received-orders: []
+  pending-orders: []
+  situation-notes: []
+  needs: []
+  problems: []
+  outgoing-requests: []
+  bot-interactions: []
