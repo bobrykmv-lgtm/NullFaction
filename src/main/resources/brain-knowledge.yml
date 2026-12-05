@@ -1,0 +1,171 @@
+# База знань мозку NullBotBrain (копіюється у папку плагіна при першому запуску)
+digital-alphabet:
+  delimiters:
+    frame: "|"
+    section: ":"
+    item: "/"
+    pair: "-"
+    tag: "#"
+  categories:
+    target-role: "01"
+    action: "02"
+    object: "03"
+    location: "04"
+    priority: "05"
+    state: "06"
+    speech-act: "07"
+    quantity: "08"
+  speech-acts:
+    order: "CMD"
+    question: "QST"
+    request: "REQ"
+    situation: "SIT"
+    confirm: "CFM"
+    deny: "DNY"
+    chat: "CHT"
+  priorities:
+    critical: "01"
+    high: "02"
+    normal: "03"
+    low: "04"
+
+professions:
+  pvp:
+    folder: "PVPnull"
+    code: "PR-PVP"
+    aliases: ["пвп", "pvp", "боец", "бойцы", "бієць", "бійці", "солдат", "солдаты", "солдати", "защита", "захист"]
+    default-role: "Бойовий солдат та захисник лідера"
+  builder:
+    folder: "Buildernull"
+    code: "PR-BLD"
+    aliases: ["билдер", "билдеры", "білдер", "білдери", "строитель", "строители", "будівельник", "будівельники", "архитектор"]
+    default-role: "Будівельник укріплень, мостів та укриттів"
+  raider:
+    folder: "Raidernull"
+    code: "PR-RDR"
+    aliases: ["рейдер", "рейдеры", "рейдер", "рейдери", "штурмовик", "разрушитель", "руйнівник", "прорыв"]
+    default-role: "Рейдер для прориву та розвідки ворожих позицій"
+  gatherer:
+    folder: "Gatherernull"
+    code: "PR-GTH"
+    aliases: ["сборщик", "сборщики", "збирач", "збирачі", "шахтер", "шахтар", "лесоруб", "лісоруб", "ресурсы", "ресурси"]
+    default-role: "Збирач і постачальник ресурсів та спорядження"
+
+actions:
+  move-to-leader:
+    code: "ACT-001"
+    phrases:
+      - "идите ко мне"
+      - "иди ко мне"
+      - "подойдите сюда"
+      - "подойди сюда"
+      - "всем собраться у меня"
+      - "собраться возле меня"
+      - "вернитесь к лидеру"
+      - "идите до меня"
+      - "підійдіть сюди"
+      - "усім зібратися біля мене"
+      - "поверніться до лідера"
+  build-wall:
+    code: "ACT-010"
+    phrases:
+      - "постройте стену"
+      - "построй стену"
+      - "укрепите территорию"
+      - "укріпіть територію"
+      - "побудуйте стіну"
+      - "збудуйте стіну"
+  build-bridge:
+    code: "ACT-011"
+    phrases:
+      - "постройте мост"
+      - "построй мост"
+      - "мост через лаву"
+      - "побудуйте міст"
+      - "міст через лаву"
+  build-shelter:
+    code: "ACT-012"
+    phrases:
+      - "постройте укрытие"
+      - "построй укрытие"
+      - "побудуйте укриття"
+      - "зробіть його більшим"
+      - "сделайте его больше"
+  raid-area:
+    code: "ACT-020"
+    phrases:
+      - "отправляйтесь к отмеченной территории"
+      - "идите к отмеченной территории"
+      - "вирушайте до позначеної території"
+      - "рейд"
+      - "разведайте"
+      - "розвідайте"
+  destroy-wall:
+    code: "ACT-021"
+    phrases:
+      - "уничтожьте стену"
+      - "сломайте стену"
+      - "знищіть стіну"
+      - "зруйнуйте стіну"
+  gather-resource:
+    code: "ACT-030"
+    phrases:
+      - "нужен камень"
+      - "мне нужен камень"
+      - "принесите дерево"
+      - "кто может принести дерево"
+      - "добудьте ресурсы"
+      - "мені потрібен камінь"
+      - "хто може принести дерево"
+      - "добудьте ресурси"
+  return-fortress:
+    code: "ACT-040"
+    phrases:
+      - "все возвращайтесь в крепость"
+      - "возвращайтесь в крепость"
+      - "всі повертайтеся до фортеці"
+      - "повертайтеся до фортеці"
+  check-availability:
+    code: "ACT-050"
+    phrases:
+      - "кто сейчас свободен"
+      - "кто свободен"
+      - "хто зараз вільний"
+      - "хто вільний"
+  combat-assist:
+    code: "ACT-060"
+    phrases:
+      - "нужна помощь в бою"
+      - "помогите в бою"
+      - "потрібна допомога в бою"
+      - "допоможіть у бою"
+
+materials-and-blocks:
+  stone:
+    code: "ITM-032"
+    aliases: ["камень", "булыжник", "камінь", "бруківка", "stone", "cobblestone"]
+    preferred-tool: "PICKAXE"
+  wood:
+    code: "ITM-017"
+    aliases: ["дерево", "доски", "бревно", "деревина", "дошки", "колода", "wood", "planks", "log"]
+    preferred-tool: "AXE"
+  ore:
+    code: "ITM-050"
+    aliases: ["руда", "руды", "руда", "руди", "железо", "алмазы", "залізо", "алмази", "ore"]
+    preferred-tool: "PICKAXE"
+  food:
+    code: "ITM-080"
+    aliases: ["еда", "яблоки", "хлеб", "мясо", "їжа", "яблука", "хліб", "м'ясо", "food"]
+    preferred-tool: "NONE"
+  lava:
+    code: "BLK-011"
+    aliases: ["лава", "лаву", "lava"]
+    hazard: true
+
+decision-rules:
+  interrupt-on-leader-threat: true
+  resume-paused-task-after-threat: true
+  ask-clarification-when-ambiguous: true
+  max-stuck-ticks-before-repath: 16
+  formation-min-spacing-blocks: 2.2
+  save-state-interval-seconds: 15
