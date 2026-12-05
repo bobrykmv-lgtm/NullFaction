@@ -94,9 +94,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
     private static final long APPLE_TICK_EFFECT_MS = 350L;
     private static final long APPLE_REUSE_COOLDOWN_MS = 4_500L;
-    private static final long COBWEB_COOLDOWN_MS = 2_600L;
-    private static final long COBWEB_PREDICT_COOLDOWN_MS = 1_100L;
-    private static final long COBWEB_BURST_STEP_MS = 160L;
+    private static final long COBWEB_COOLDOWN_MS = 4_200L;
+    private static final long COBWEB_PREDICT_COOLDOWN_MS = 3_800L;
+    private static final long COBWEB_BURST_STEP_MS = 220L;
     private static final long BOW_COMBAT_COOLDOWN_MS = 12_000L;
     private static final long XP_BOTTLE_COOLDOWN_MS = 1_200L;
     private static final long END_STONE_COOLDOWN_MS = 900L;
@@ -1303,6 +1303,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         UUID uuid = leader.getUniqueId();
 
         switch (action) {
+            case "hardcore" -> {
+                if (args.length < 3) {
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot hardcore <on|off>");
+                    return true;
+                }
+                String modeArg = args[2].toLowerCase(Locale.ROOT);
+                if (modeArg.equals("on") || modeArg.equals("true") || modeArg.equals("1")) {
+                    hardcoreMode.activate(leader, System.currentTimeMillis());
+                    sendBotDirect(leader, "<red>Хардкор-мод включён (<white>on<red>)!");
+                } else if (modeArg.equals("off") || modeArg.equals("false") || modeArg.equals("0")) {
+                    hardcoreMode.deactivate();
+                    sendBotDirect(leader, "<green>Хардкор-мод выключен (<white>off<green>)!");
+                } else {
+                    sendBotDirect(leader, "Использование: <white>/chaosnull bot hardcore <on|off>");
+                }
+            }
             case "free" -> {
                 if (args.length < 3) {
                     leaderCommandProcessor.setFreeMode(leader, true);
@@ -2126,7 +2142,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (vel.lengthSquared() < 0.0025) {
             Vector dir = cur.toVector().subtract(bot.getLocation().toVector()).setY(0);
             if (dir.lengthSquared() > 0.001) {
-                vel = dir.normalize().multiply(0.22);
+                vel = dir.normalize().multiply(0.18);
             }
         }
 
@@ -2168,23 +2184,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return false;
         }
 
-        if (!inBurst && ThreadLocalRandom.current().nextInt(100) < 28) {
-            data.cobwebBurstRemaining = ThreadLocalRandom.current().nextInt(4, 8);
+        if (!inBurst && ThreadLocalRandom.current().nextInt(100) < 12) {
+            data.cobwebBurstRemaining = 2;
             inBurst = true;
         }
 
-        double lookahead = inBurst
-                ? 0.25 + ThreadLocalRandom.current().nextDouble() * 0.55
-                : 0.45 + ThreadLocalRandom.current().nextDouble() * 0.35;
-
+        double lookahead = 0.35 + ThreadLocalRandom.current().nextDouble() * 0.25;
         Location predicted = predictNextEnemySpot(bot, target, lookahead);
-        if (inBurst && data.cobwebBurstRemaining > 1) {
-            double angle = ThreadLocalRandom.current().nextDouble() * Math.PI * 2.0;
-            double shiftedX = predicted.getX() + Math.cos(angle) * 1.25;
-            double shiftedZ = predicted.getZ() + Math.sin(angle) * 1.25;
-            double shiftedY = resolveGroundY(bot.getWorld(), shiftedX + 0.5, shiftedZ + 0.5, predicted.getY());
-            predicted = new Location(bot.getWorld(), shiftedX, shiftedY, shiftedZ).getBlock().getLocation();
-        }
 
         data.lastCobwebMs = now;
         if (inBurst) {
@@ -2197,7 +2203,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         double enemyToSpotDistSq = target.getLocation().distanceSquared(predicted.clone().add(0.5, 0.0, 0.5));
-        if (!inBurst && enemyToSpotDistSq > 3.2 * 3.2) {
+        if (enemyToSpotDistSq > 2.6 * 2.6) {
             return false;
         }
 
@@ -2211,8 +2217,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         webBlock.setType(Material.COBWEB);
         bot.swingMainHand();
         data.placedCobwebLoc = webBlock.getLocation();
-        data.cobwebExpireMs = now + 3_500L;
-        bot.getWorld().playSound(webBlock.getLocation(), Sound.BLOCK_COBWEB_PLACE, 0.9f, 1.0f);
+        data.cobwebExpireMs = now + 2_800L;
+        bot.getWorld().playSound(webBlock.getLocation(), Sound.BLOCK_COBWEB_PLACE, 0.85f, 1.0f);
         return true;
     }
 
@@ -2228,15 +2234,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     }
 
     private double calculateSwordDamage() {
-        double dmg = 6.0;
+        double dmg = 5.0;
         if (savedBotSword != null && !savedBotSword.getType().isAir()) {
             String typeName = savedBotSword.getType().name();
-            if (typeName.contains("NETHERITE")) dmg = 8.0;
-            else if (typeName.contains("DIAMOND")) dmg = 7.0;
+            if (typeName.contains("NETHERITE")) dmg = 7.0;
+            else if (typeName.contains("DIAMOND")) dmg = 6.0;
             int sharpness = savedBotSword.getEnchantmentLevel(Enchantment.SHARPNESS);
             if (sharpness > 0) dmg += 0.5 * sharpness + 0.5;
         }
-        return dmg;
+        return Math.max(1.0, dmg);
     }
 
     private boolean isOwnerLookingAtBot(Player owner, Zombie bot) {
@@ -2901,7 +2907,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             Arrow arrow = bot.launchProjectile(Arrow.class, vel);
             arrow.setShooter(bot);
-            arrow.setDamage(hardcoreMode.isActive() ? 5.5 : 4.0);
+            arrow.setDamage(hardcoreMode.isActive() ? 4.5 : 3.0);
             arrow.setPickupStatus(Arrow.PickupStatus.DISALLOWED);
             bot.swingMainHand();
             bot.getWorld().playSound(eye, Sound.ENTITY_ARROW_SHOOT, 1.0f, 1.05f);
@@ -4293,10 +4299,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         boolean isActive() { return active; }
 
-        void activate(Player deadLeader, long now) {
+        void activate(Player leaderPlayer, long now) {
             this.active = true;
             this.expiresAtMs = now + hardcoreDurationMs;
-            this.lastLeaderId = deadLeader.getUniqueId();
+            this.lastLeaderId = leaderPlayer.getUniqueId();
 
             for (NullBot bot : activeBots.values()) {
                 bot.stopGroupId = null;
@@ -4306,12 +4312,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (bot.temporaryProfession == null) bot.temporaryProfession = bot.primaryProfession;
                 bot.state = BotBehaviorState.COMBAT;
                 bot.deniedMaterialsThisCycle.clear();
-                bot.recordAction("Активирован HARDCORE MODE после гибели лидера");
+                bot.recordAction("Активирован HARDCORE MODE");
                 Entity e = Bukkit.getEntity(bot.botId);
                 if (e instanceof Zombie z && z.isValid() && !z.isDead()) applyToBot(z, bot);
             }
 
-            deadLeader.sendMessage(Component.text("[NULLFACTION] ", NamedTextColor.DARK_RED)
+            leaderPlayer.sendMessage(Component.text("[NULLFACTION] ", NamedTextColor.DARK_RED)
                     .append(Component.text("Активирован HARDCORE MODE! Все нулли перешли в агрессивный режим.", NamedTextColor.RED)));
         }
 
@@ -4681,7 +4687,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             String sub = args[0].toLowerCase(Locale.ROOT);
             String prefix = args[1].toLowerCase(Locale.ROOT);
             if (sub.equals("bot") && isStrictLeaderPlayer(sender)) {
-                return List.of("add", "armor", "sword", "axe", "kirka", "shield", "clear", "stops", "starts", "free")
+                return List.of("add", "armor", "sword", "axe", "kirka", "shield", "clear", "stops", "starts", "free", "hardcore")
                         .stream().filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("shulker") && isStrictLeaderPlayer(sender)) {
@@ -4707,7 +4713,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             String second = args[1].toLowerCase(Locale.ROOT);
             String prefix = args[2].toLowerCase(Locale.ROOT);
             if (sub.equals("bot") && isStrictLeaderPlayer(sender)) {
-                if (second.equals("free")) return List.of("on", "off").stream().filter(s -> s.startsWith(prefix)).toList();
+                if (second.equals("free") || second.equals("hardcore")) {
+                    return List.of("on", "off").stream().filter(s -> s.startsWith(prefix)).toList();
+                }
                 if (second.equals("starts") && sender instanceof Player p) {
                     List<String> options = new ArrayList<>();
                     options.add("all");
