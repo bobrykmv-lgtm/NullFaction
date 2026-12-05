@@ -2381,6 +2381,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         MUTUAL_AID, TEMPORARY_TASK_SUPPLY
     }
 
+    private record ArcherUnit(Zombie bot, NullBot data) {}
+
     private record DigitalPacket(
             String numericCipher, MessageIntent intent, String senderName, String receiverName,
             Profession targetProfession, CivilTaskKind taskKind, Material material, int amount,
@@ -2530,10 +2532,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             };
         }
 
-        /**
-         * Критический резерв, который бот не имеет права отдавать в обычном обмене,
-         * чтобы не лишиться выживания или текущей задачи.
-         */
         int getSurvivalOrTaskReserve(Material material) {
             int count = getItemCount(material);
             if (count <= 0) return 0;
@@ -2602,10 +2600,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     // ==================== CENTRAL BRAIN: NullBotBrain ====================
 
-    /**
-     * Центральний мозок нулла, який координує торгівлю, бойову дисципліну,
-     * ендер-перли, оцінювання позицій, стрільбу з луків та антимейс.
-     */
     private final class NullBotBrain {
         final TradeDecisionEngine tradeDecisionEngine = new TradeDecisionEngine();
         final ResourceExchange resourceExchange = new ResourceExchange();
@@ -2620,8 +2614,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         void tickBot(Zombie bot, Player owner, NullBot data, long now) {
             if (data.chargingBow) {
-                boolean stillValid = stepBowChargeAndShoot(bot, data, now);
-                if (stillValid) {
+                if (stepBowChargeAndShoot(bot, data, now)) {
                     return;
                 }
             }
@@ -2661,7 +2654,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 target = fighterAI.findHostileTarget(bot, data);
             }
 
-            // Навіть під час бою боти перевіряють потреби та можуть обмінятися/допомогти ресурсами
             if (target != null) {
                 battleResourceTransfer.stepBattleExchange(bot, target, data, now);
             }
@@ -2714,7 +2706,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         void tryInitiateCrowdBowVolley(long now) {
-            List<NullBot> shooters = new ArrayList<>();
+            List<ArcherUnit> shooters = new ArrayList<>();
             LivingEntity commonTarget = null;
             for (NullBot b : activeBots.values()) {
                 if (b.isStopped() || b.retreatActive || b.arrows <= 0) continue;
@@ -2725,21 +2717,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     t = fighterAI.findHostileTarget(z, b);
                 }
                 if (t != null && z.getLocation().distanceSquared(t.getLocation()) <= 26.0 * 26.0) {
-                    shooters.add(b);
+                    shooters.add(new ArcherUnit(z, b));
                     if (commonTarget == null) commonTarget = t;
                 }
             }
             if (shooters.size() < 2 || commonTarget == null) return;
 
             lastCrowdVolleyMs = now;
-            NullBot leaderBot = shooters.get(0);
+            NullBot leaderBot = shooters.get(0).data();
             String cipher = digitalEncoder.encodeCrowdVolley(leaderBot, shooters.size());
             sendLeaderFeed(leaderBot, "[" + cipher + "] СТРІЛЯЄМО ТОВПОЮ! Заряджаємо луки та перевіряємо радіус!", now);
 
-            for (NullBot b : shooters) {
-                Entity e = Bukkit.getEntity(b.botId);
-                if (!(e instanceof Zombie z)) continue;
-                beginBowCharge(z, b, commonTarget, true, now);
+            for (ArcherUnit unit : shooters) {
+                beginBowCharge(unit.bot(), unit.data(), commonTarget, true, now);
             }
         }
 
@@ -2750,7 +2740,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.bowTargetId = target.getUniqueId();
             data.crowdVolleyActive = crowdVolley;
             holdItemForAction(bot, data, new ItemStack(Material.BOW, 1), BOW_CHARGE_DURATION_MS + 700L, now);
-            // Піднімаємо приціл/лук вгору на етапі заряджання
             Location lookUp = bot.getLocation().clone();
             Vector dir = target.getEyeLocation().toVector().subtract(bot.getEyeLocation().toVector());
             if (dir.lengthSquared() > 0.001) {
@@ -2760,7 +2749,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 bot.setRotation(bot.getLocation().getYaw(), -55.0f);
             }
             bot.swingMainHand();
-            bot.getWorld().playSound(bot.getLocation(), Sound.ITEM_BOW_PULL, 0.9f, 1.0f);
+            bot.getWorld().playSound(bot.getLocation(), Sound.ENTITY_ARROW_SHOOT, 0.7f, 0.8f);
         }
 
         boolean stepBowChargeAndShoot(Zombie bot, NullBot data, long now) {
@@ -2773,7 +2762,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return false;
             }
 
-            // Перевіряємо радіус ураження перед пострілом
             double distSq = bot.getLocation().distanceSquared(target.getLocation());
             if (distSq > (VOLLEY_BLAST_RADIUS * VOLLEY_BLAST_RADIUS * 12.0)) {
                 data.chargingBow = false;
@@ -2784,7 +2772,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             long elapsed = now - data.bowChargeStartMs;
             if (elapsed < BOW_CHARGE_DURATION_MS) {
-                // Тримаємо лук піднятим та заряджаємо
                 Vector dir = target.getEyeLocation().toVector().subtract(bot.getEyeLocation().toVector());
                 float yaw = dir.lengthSquared() > 0.001 ? bot.getLocation().clone().setDirection(dir).getYaw() : bot.getLocation().getYaw();
                 bot.setRotation(yaw, -55.0f);
@@ -2792,7 +2779,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return true;
             }
 
-            // Оцінюємо радіус пораження та стріляємо
             LivingEntity bestInRadius = findBestTargetInBlastRadius(bot, target, VOLLEY_BLAST_RADIUS, data.ownerId);
             if (bestInRadius == null) {
                 data.chargingBow = false;
@@ -2922,7 +2908,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             if (bestReqMat == null) return null;
 
-            // Варіант 1: Тимчасове постачання для активного завдання або взаємодопомога без вимоги натомість
             if (proposer.activeCivilTask != null && proposer.activeCivilTask.focusMaterial == bestReqMat
                     && responder.getAvailableToShare(bestReqMat) >= 6) {
                 int loanAmt = Math.min(8, responder.getAvailableToShare(bestReqMat));
@@ -2930,7 +2915,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         Map.of(), Map.of(bestReqMat, loanAmt), true, false);
             }
 
-            // Шукаємо чим заплатити (один предмет, кілька предметів, їжа або спорядження)
             List<Material> offerCandidates = new ArrayList<>();
             for (Material m : TRADEABLE_POOL) {
                 if (m == bestReqMat) continue;
@@ -2939,7 +2923,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
             if (offerCandidates.isEmpty()) {
-                // Якщо немає що дати взамін, але в союзника великий надлишок і критична потреба — взаємодопомога
                 if (responder.getAvailableToShare(bestReqMat) >= 10 && proposer.getItemCount(bestReqMat) <= 4) {
                     int aidAmt = Math.min(4, responder.getAvailableToShare(bestReqMat));
                     return new TradeProposal(proposer.botId, responder.botId, ExchangeKind.MUTUAL_AID,
@@ -2966,7 +2949,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Map<Material, Integer> offeredMap = new LinkedHashMap<>();
             offeredMap.put(primaryOffer, offerAmt);
 
-            // Якщо одного предмета не вистачає за цінністю — додаємо другий (декілька предметів на один)
             double offeredVal = itemValueForProfession(responder, primaryOffer) * offerAmt;
             double requestedVal = itemValueForProfession(responder, bestReqMat) * reqAmt;
             if (offeredVal < requestedVal * 0.75 && offerCandidates.size() >= 2) {
@@ -2999,7 +2981,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         boolean shouldAccept(NullBot responder, NullBot proposer, TradeProposal proposal) {
             if (proposal == null) return false;
-            // Перевіряємо чи є у відповідача необхідні предмети понад критичний резерв
             for (Map.Entry<Material, Integer> req : proposal.requestedItems().entrySet()) {
                 if (responder.getAvailableToShare(req.getKey()) < req.getValue()) {
                     return false;
@@ -3029,10 +3010,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     }
 
     private final class ResourceExchange {
-        /**
-         * Атомарний обмін між двома ботами: при будь-якій помилці або нестачі
-         * усі списання відкочуються без втрати предметів або дюпів.
-         */
         boolean executeAtomicProposal(NullBot proposer, NullBot responder, TradeProposal proposal, long now) {
             if (proposer == null || responder == null || proposal == null) return false;
             if (proposer.botId.equals(responder.botId)) return false;
@@ -3096,7 +3073,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 sendLeaderFeed(responder, digitalDecoder.decodeToRussian(pkt), now);
                 return true;
             } catch (Throwable ex) {
-                // Повний відкат при збої
                 for (Map.Entry<Material, Integer> entry : takenFromProposer.entrySet()) {
                     responder.removeItem(entry.getKey(), entry.getValue());
                     proposer.addBackpackItem(entry.getKey(), entry.getValue());
@@ -3203,7 +3179,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (candidate.botId.equals(data.botId) || candidate.isStopped()) continue;
                 Entity e = Bukkit.getEntity(candidate.botId);
                 if (!(e instanceof Zombie oz) || !oz.isValid() || oz.isDead() || !oz.getWorld().equals(bot.getWorld())) continue;
-                // Не звертаємося до союзника, якщо він у критичній небезпеці і має мало здоров'я
                 if (oz.getHealth() < 5.0) continue;
                 double dSq = oz.getLocation().distanceSquared(bot.getLocation());
                 if (dSq < bestDistSq) {
@@ -3252,19 +3227,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Block head = world.getBlockAt(bx, by + 1, bz);
             Block below = world.getBlockAt(bx, by - 1, bz);
 
-            // Не можна всередину твердого блоку, лави чи порожнечі без опори
             if (!feet.isPassable() || !head.isPassable()) return false;
             if (feet.isLiquid() || head.isLiquid() || below.isLiquid()) return false;
             if (below.isPassable()) return false;
 
-            // Перевірка наявності виходу / продовження маршруту хоча б в один бік
             boolean hasExit = world.getBlockAt(bx + 1, by, bz).isPassable()
                     || world.getBlockAt(bx - 1, by, bz).isPassable()
                     || world.getBlockAt(bx, by, bz + 1).isPassable()
                     || world.getBlockAt(bx, by, bz - 1).isPassable();
             if (!hasExit) return false;
 
-            // Якщо є ворог, не приземляємося впритул у зону миттєвого удару при низькому HP
             if (threat != null && threat.getWorld().equals(world)) {
                 double distSq = loc.distanceSquared(threat.getLocation());
                 if (distSq < 1.5 * 1.5) return false;
@@ -3274,7 +3246,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         double scoreCombatPosition(Location candidate, LivingEntity target, double hpRatio) {
             double dist = candidate.distance(target.getLocation());
-            // Для Вардена краще тримати тактичну дистанцію ~5-8 блоків або впевнено наближатися без зайвого ризику
             if (target instanceof Warden) {
                 double ideal = hpRatio < 0.45 ? 7.5 : 4.5;
                 return -Math.abs(dist - ideal) * 2.0;
@@ -3289,12 +3260,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         CombatMovementPlanner(PositionEvaluator evaluator) { this.evaluator = evaluator; }
 
         void planAndMove(Zombie bot, Player owner, LivingEntity target, NullBot data, long now) {
-            World world = bot.getWorld();
             Location botLoc = bot.getLocation();
             Location targetLoc = target.getLocation();
-            double hpRatio = bot.getHealth() / Math.max(1.0, resolveMaxHealth(bot));
 
-            // Покращений антимейс: якщо ворог з булавою або атакує зверху/стрибком — ставимо павутину і відходимо вбік/вперед
             boolean maceDanger = (now - data.lastMaceThreatMs < 3_500L)
                     || (target.getEquipment() != null && target.getEquipment().getItemInMainHand().getType() == Material.MACE)
                     || (!target.isOnGround() && target.getFallDistance() > 1.2f && botLoc.distanceSquared(targetLoc) < 64.0);
@@ -3321,7 +3289,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 stopHorizontalVelocity(bot);
             }
 
-            // Періодично оцінюємо можливість пострілу з лука по цілі з середньої дистанції
             double dist = botLoc.distance(targetLoc);
             if (!data.chargingBow && data.arrows > 0 && dist >= 7.0 && dist <= 22.0
                     && (now - data.lastBowShotMs >= 4_500L)
@@ -3348,7 +3315,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             double maxHp = resolveMaxHealth(bot);
             double hpRatio = bot.getHealth() / Math.max(1.0, maxHp);
 
-            // КРОК 1: ЗНАЙТИ ПРИЧИНУ
             String reason = null;
             Location goalLoc = null;
             PearlDecision preferredType = PearlDecision.TELEPORT_FORWARD;
@@ -3380,14 +3346,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return new PearlEvaluation(PearlDecision.NO_TELEPORT, null, "Конкретная причина для телепортации отсутствует");
             }
 
-            // КРОК 2: ПЕРЕВІРИТИ ЗДОРОВ'Я ТА СТАН (не запускає самовільний відступ!)
             boolean lowHealth = hpRatio < 0.25;
             if (lowHealth && target != null && target instanceof Warden) {
-                // Проти Вардена при критично низькому HP шукаємо безпечну позицію вбік, а не бездумно летимо в упор або назад
                 preferredType = PearlDecision.TELEPORT_SIDEWAYS;
             }
 
-            // КРОК 3 & 4: ВИЗНАЧИТИ ЦІЛЬОВИЙ НАПРЯМОК ТА ПЕРЕВІРИТИ МІСЦЕ ПРИЗЕМЛЕННЯ
             Vector toGoal = goalLoc.toVector().subtract(origin.toVector()).setY(0);
             if (toGoal.lengthSquared() < 0.001) toGoal = origin.getDirection().setY(0);
             Vector dir = toGoal.normalize();
@@ -3400,7 +3363,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 candidates.add(origin.clone().add(right.clone().multiply(5.5)));
                 candidates.add(origin.clone().add(right.clone().multiply(-5.5)));
             } else {
-                // Просування вперед до цілі (включно з битвою проти Вардена)
                 candidates.add(origin.clone().add(dir.clone().multiply(6.5)));
                 candidates.add(origin.clone().add(dir.clone().multiply(4.5)));
                 Vector right = new Vector(-dir.getZ(), 0, dir.getX());
@@ -3417,7 +3379,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 Location grounded = new Location(world, cand.getX(), groundY, cand.getZ());
                 if (!evaluator.isSafeLandingSpot(world, grounded, target)) continue;
 
-                // Не приземляємося в точку, яка без потреби віддаляє від цілі при наступі
                 if (preferredType == PearlDecision.TELEPORT_FORWARD && grounded.distance(goalLoc) > currentDistToGoal + 1.0) {
                     continue;
                 }
@@ -3433,7 +3394,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return new PearlEvaluation(PearlDecision.NO_TELEPORT, null, "Подходящая безопасная точка не найдена");
             }
 
-            // КРОК 5: ПРИЙНЯТИ РІШЕННЯ
             return new PearlEvaluation(preferredType, bestSpot, reason);
         }
 
@@ -3494,8 +3454,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
-            // Жодного самовільного відступу: оцінюємо розумну телепортацію (вперед/вбік/до мети),
-            // але ніколи не тікаємо автоматично через HP або Вардена.
             pearlEngine.tryExecutePearl(bot, owner, target, data, now);
             movementPlanner.planAndMove(bot, owner, target, data, now);
 
@@ -3569,7 +3527,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (RETREAT_EXACT_PATTERN.matcher(trimmed).matches()) {
                 return true;
             }
-            // Відсікаємо обговорення або контекст на кшталт "почему мы отступаем", "не отступаем", "слово отступаем"
             String lower = trimmed.toLowerCase(Locale.ROOT);
             if (lower.contains("?") || lower.contains("почему") || lower.contains("зачем")
                     || lower.contains("не отступаем") || lower.contains("слово") || lower.contains("команд")) {
@@ -4389,7 +4346,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             List<NullBot> ownedBots = getBotsByOwner(leader.getUniqueId());
             if (ownedBots.isEmpty()) return;
 
-            // Чітке розпізнавання наказу на відступ (без спрацьовування на обговорення чи випадкове згадування)
             if (nullBotBrain.retreatCommandProcessor.isExplicitRetreatOrder(rawMessage)) {
                 nullBotBrain.retreatCommandProcessor.executeRetreatOrder(leader, ownedBots, rawMessage);
                 return;
