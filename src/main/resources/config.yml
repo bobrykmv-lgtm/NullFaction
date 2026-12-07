@@ -3,12 +3,15 @@ leader: Infernus
 
 # Список игроков во фракции NULL (сохраняется автоматически)
 members:
+- _adina_
 - alinex
 - giplerik
 - identity_v
 - infernus
+- judelow
 - kurorei
 - low
+- pio_n4k
 - swizzy012
 
 # Настройки и шаблоны экипировки ботов NULL (сохраняются автоматически через /chaosnull bot ...)
@@ -21,9 +24,99 @@ bot-config:
     back-distance: 2.2
     row-spacing: 1.35
     col-spacing: 1.25
-  armor: {}
-  sword: null
-  shield: null
+  armor:
+    helmet:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_helmet
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '9'
+      schema_version: 1
+    chestplate:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_chestplate
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '10'
+      schema_version: 1
+    leggings:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_leggings
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '12'
+      schema_version: 1
+    boots:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_boots
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '11'
+      schema_version: 1
+  cobwebs-per-bot: 16
+  xp-bottles-per-bot: 64
+  end-stones-per-bot: 64
+  ender-pearls-per-bot: 16
+  strength-potions-per-bot: 8
+  speed-potions-per-bot: 8
+  chat:
+    enabled: true
+    reply-chance: 0.75
+  sword:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:netherite_sword
+    count: 1
+    components:
+      minecraft:repair_cost: '63'
+      minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+    schema_version: 1
+  shield:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:shield
+    count: 1
+    components:
+      minecraft:banner_patterns: '[{color:"white",pattern:"minecraft:circle"}]'
+      minecraft:repair_cost: '3'
+      minecraft:enchantments: '{"minecraft:mending":1,"minecraft:unbreaking":3}'
+      minecraft:base_color: '"black"'
+    schema_version: 1
+  kirka:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:netherite_pickaxe
+    count: 1
+    components:
+      minecraft:repair_cost: '15'
+      minecraft:enchantments: '{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3}'
+    schema_version: 1
+  axe:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:netherite_axe
+    count: 1
+    components:
+      minecraft:repair_cost: '7'
+      minecraft:enchantments: '{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3}'
+    schema_version: 1
+  arrows-per-bot: 64
 
 messages:
   no-permission: <red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>).
@@ -113,50 +206,7 @@ groups:
         minecraft:container: '[{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:0},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:1},{item:{components:{"minecraft:custom_data":{PublicBukkitValues:{"nullfaction:totem_of_null":1b}},"minecraft:custom_name":{bold:1b,color:"dark_purple",italic:0b,text:"Totem
           of NULL"},"minecraft:enchantments":{"minecraft:vanishing_curse":1},"minecraft:lore":[{color:"gray",italic:0b,text:"Символ
           связи фракции NULL"},{color:"red",italic:0b,text:"Если собьют — все в списке
-          NULL умрут"}]},count:1,id:"minecraft:totem_of_undying"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:3},{item:{components:{"minecraft:attribute_modifiers":[],"minecraft:custom_data":{PublicBukkitValues:{"executableitems:ei-id":"null_helmet","score:usage":1}},"minecraft:custom_name":{extra:[{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,strikethrough:0b,text:"|||",underlined:0b},{bold:0b,italic:0b,obfuscated:0b,text:"
-          "},{bold:1b,color:"dark_purple",italic:0b,text:"Корона Пустоты "},{bold:0b,color:"dark_gray",italic:0b,text:"["},{color:"light_purple",italic:0b,text:"NULL"},{color:"dark_gray",italic:0b,text:"]
-          "},{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,text:"|||"}],text:""},"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:mending":1,"minecraft:protection":4,"minecraft:respiration":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:lore":[{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"01001110_01010101_01001100_01001100",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"Древний
-          венец того, кто управляет тенями.",underlined:0b}],text:""},"",{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"light_purple",italic:0b,text:"Символы бездны: "},{color:"light_purple",italic:0b,obfuscated:1b,text:"Xj9#mQ!2@zL"}],text:""},{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"gray",italic:0b,text:"Без печати нерушимости"}],text:""},{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"--------------------------------",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Made
-          with ",underlined:0b},{color:"aqua",italic:0b,text:"ExecutableItems"}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Remaining
-          uses: 1",underlined:0b}],text:""}],"minecraft:tooltip_display":{hidden_components:["minecraft:unbreakable"]},"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{count:64,id:"minecraft:wind_charge"},slot:6},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:7},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:8},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{count:64,id:"minecraft:experience_bottle"},slot:11},{item:{components:{"minecraft:attribute_modifiers":[],"minecraft:custom_data":{PublicBukkitValues:{"executableitems:ei-id":"null_chesplate","score:usage":1}},"minecraft:custom_name":{extra:[{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,strikethrough:0b,text:"|||",underlined:0b},{bold:0b,italic:0b,obfuscated:0b,text:"
-          "},{bold:1b,color:"dark_purple",italic:0b,text:"Панцирь Главы "},{bold:0b,color:"dark_gray",italic:0b,text:"["},{color:"light_purple",italic:0b,text:"NULL"},{color:"dark_gray",italic:0b,text:"]
-          "},{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,text:"|||"}],text:""},"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:lore":[{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"#NULL_CORE_BREACH_9941#",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"Ткань
-          пустоты, поглощающая свет и страх.",underlined:0b}],text:""},"",{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"light_purple",italic:0b,text:"Шифр ядра: "},{bold:1b,color:"light_purple",italic:0b,obfuscated:1b,text:"9f!K@0x#P"}],text:""},{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"gray",italic:0b,text:"Без печати нерушимости"}],text:""},{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"--------------------------------",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Made
-          with ",underlined:0b},{color:"aqua",italic:0b,text:"ExecutableItems"}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Remaining
-          uses: 1",underlined:0b}],text:""}],"minecraft:tooltip_display":{hidden_components:["minecraft:unbreakable"]},"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:attribute_modifiers":[],"minecraft:custom_data":{PublicBukkitValues:{"executableitems:ei-id":"null_leggings","score:usage":1}},"minecraft:custom_name":{extra:[{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,strikethrough:0b,text:"|||",underlined:0b},{bold:0b,italic:0b,obfuscated:0b,text:"
-          "},{bold:1b,color:"dark_purple",italic:0b,text:"Поножи Безмолвия "},{bold:0b,color:"dark_gray",italic:0b,text:"["},{color:"light_purple",italic:0b,text:"NULL"},{color:"dark_gray",italic:0b,text:"]
-          "},{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,text:"|||"}],text:""},"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:lore":[{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"ERR_ENTITY_NOT_FOUND_404",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"Каждый
-          шаг стирает след в этом мире.",underlined:0b}],text:""},"",{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"light_purple",italic:0b,text:"Руны шага: "},{color:"light_purple",italic:0b,obfuscated:1b,text:"$vB7*nM1§q"}],text:""},{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"gray",italic:0b,text:"Без печати нерушимости"}],text:""},{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"--------------------------------",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Made
-          with ",underlined:0b},{color:"aqua",italic:0b,text:"ExecutableItems"}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Remaining
-          uses: 1",underlined:0b}],text:""}],"minecraft:tooltip_display":{hidden_components:["minecraft:unbreakable"]},"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:64,id:"minecraft:wind_charge"},slot:15},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:16},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:17},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:18},{item:{count:1,id:"minecraft:totem_of_undying"},slot:19},{item:{count:64,id:"minecraft:ender_chest"},slot:20},{item:{components:{"minecraft:custom_data":{PublicBukkitValues:{"executableitems:ei-id":"null_elytra","score:usage":1}},"minecraft:custom_name":{extra:[{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,strikethrough:0b,text:"|||",underlined:0b},{bold:0b,italic:0b,obfuscated:0b,text:"
-          "},{bold:1b,color:"dark_purple",italic:0b,text:"Крылья Затмения "},{bold:0b,color:"dark_gray",italic:0b,text:"["},{color:"light_purple",italic:0b,text:"NULL"},{color:"dark_gray",italic:0b,text:"]
-          "},{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,text:"|||"}],text:""},"minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:lore":[{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"SKY_CORRUPTION_NULL_WING",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"Небесная
-          тень, несущая волю главы NULL.",underlined:0b}],text:""},"",{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"light_purple",italic:0b,text:"Гравировка: "},{color:"light_purple",italic:0b,obfuscated:1b,text:"@pL2#kS9$d"}],text:""},{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"gray",italic:0b,text:"Без печати нерушимости"}],text:""},{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"--------------------------------",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Made
-          with ",underlined:0b},{color:"aqua",italic:0b,text:"ExecutableItems"}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Remaining
-          uses: 1",underlined:0b}],text:""}],"minecraft:tooltip_display":{hidden_components:["minecraft:unbreakable"]}},count:1,id:"minecraft:elytra"},slot:21},{item:{components:{"minecraft:attribute_modifiers":[],"minecraft:custom_data":{PublicBukkitValues:{"executableitems:ei-id":"null_boots","score:usage":1}},"minecraft:custom_name":{extra:[{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,strikethrough:0b,text:"|||",underlined:0b},{bold:0b,italic:0b,obfuscated:0b,text:"
-          "},{bold:1b,color:"dark_purple",italic:0b,text:"Сапоги Шагающего во Тьме
-          "},{bold:0b,color:"dark_gray",italic:0b,text:"["},{color:"light_purple",italic:0b,text:"NULL"},{color:"dark_gray",italic:0b,text:"]
-          "},{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,text:"|||"}],text:""},"minecraft:enchantments":{"minecraft:depth_strider":3,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:lore":[{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"VOID_WALKER_PROTOCOL_00",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"Позволяют
-          ступать по краю реальности.",underlined:0b}],text:""},"",{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"light_purple",italic:0b,text:"Код перемещения:
-          "},{color:"light_purple",italic:0b,obfuscated:1b,text:"!wR4%tY8^u"}],text:""},{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"gray",italic:0b,text:"Без печати нерушимости"}],text:""},{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"--------------------------------",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Made
-          with ",underlined:0b},{color:"aqua",italic:0b,text:"ExecutableItems"}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Remaining
-          uses: 1",underlined:0b}],text:""}],"minecraft:tooltip_display":{hidden_components:["minecraft:unbreakable"]},"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:attribute_modifiers":[],"minecraft:custom_data":{PublicBukkitValues:{"executableitems:ei-id":"null_mace","score:usage":1}},"minecraft:custom_name":{extra:[{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,strikethrough:0b,text:"|||",underlined:0b},{bold:0b,italic:0b,obfuscated:0b,text:"
-          "},{bold:1b,color:"dark_purple",italic:0b,text:"Молот Обнуления "},{bold:0b,color:"dark_gray",italic:0b,text:"["},{color:"light_purple",italic:0b,text:"NULL"},{color:"dark_gray",italic:0b,text:"]
-          "},{bold:1b,color:"dark_purple",italic:0b,obfuscated:1b,text:"|||"}],text:""},"minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":3},"minecraft:lore":[{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"FATAL_ERROR_0x00000000",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"Оружие,
-          стирающее существование одним ударом.",underlined:0b}],text:""},"",{extra:[{bold:0b,color:"dark_purple",italic:0b,obfuscated:0b,strikethrough:0b,text:"◈
-          ",underlined:0b},{color:"light_purple",italic:0b,text:"Печать удара: "},{bold:1b,color:"light_purple",italic:0b,obfuscated:1b,text:"#Z9x!Q2@m"}],text:""},{extra:[{bold:0b,color:"dark_gray",italic:0b,obfuscated:1b,strikethrough:0b,text:"--------------------------------",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:0b,obfuscated:0b,strikethrough:0b,text:"",underlined:0b}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Made
-          with ",underlined:0b},{color:"aqua",italic:0b,text:"ExecutableItems"}],text:""},{extra:[{bold:0b,color:"gray",italic:1b,obfuscated:0b,strikethrough:0b,text:"Remaining
-          uses: 1",underlined:0b}],text:""}],"minecraft:tooltip_display":{hidden_components:["minecraft:unbreakable"]}},count:1,id:"minecraft:mace"},slot:23},{item:{count:64,id:"minecraft:wind_charge"},slot:24},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:25},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:26}]'
+          NULL умрут"}]},count:1,id:"minecraft:totem_of_undying"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:3},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:mending":1,"minecraft:protection":4,"minecraft:respiration":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{count:64,id:"minecraft:wind_charge"},slot:6},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:7},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:8},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{count:64,id:"minecraft:experience_bottle"},slot:11},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:repair_cost":15,"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:64,id:"minecraft:wind_charge"},slot:15},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:16},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:17},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:18},{item:{count:1,id:"minecraft:totem_of_undying"},slot:19},{item:{count:64,id:"minecraft:ender_chest"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:21},{item:{components:{"minecraft:enchantments":{"minecraft:depth_strider":3,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:elytra"},slot:23},{item:{count:64,id:"minecraft:wind_charge"},slot:24},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:25},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:26}]'
       schema_version: 1
   roketmacers:
     created: true
@@ -170,6 +220,16 @@ groups:
       schema_version: 1
   commander:
     created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:black_shulker_box
+      count: 1
+      components:
+        minecraft:custom_name: '"Commander kit"'
+        minecraft:container: '[{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:elytra"},slot:0},{item:{count:1,id:"minecraft:totem_of_undying"},slot:1},{item:{count:1,id:"minecraft:totem_of_undying"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:3},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:4},{item:{count:16,id:"minecraft:ender_pearl"},slot:5},{item:{count:64,id:"minecraft:breeze_rod"},slot:6},{item:{count:64,id:"minecraft:wind_charge"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{components:{"minecraft:custom_name":"Vengeance","minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{count:64,id:"minecraft:ender_chest"},slot:11},{item:{components:{"minecraft:custom_name":"Karma","minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_axe"},slot:12},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:13},{item:{count:16,id:"minecraft:ender_pearl"},slot:14},{item:{count:64,id:"minecraft:breeze_rod"},slot:15},{item:{count:64,id:"minecraft:wind_charge"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{components:{"minecraft:custom_name":"The
+          oinker","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:18},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:19},{item:{count:64,id:"minecraft:experience_bottle"},slot:20},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:21},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:mending":1,"minecraft:protection":4,"minecraft:respiration":3,"minecraft:unbreaking":3},"minecraft:repair_cost":31,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:23},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:quartz",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_chestplate"},slot:24},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":15,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:25},{item:{components:{"minecraft:enchantments":{"minecraft:depth_strider":3,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:26}]'
+      schema_version: 1
   carts:
     created: true
     shulker:
@@ -194,6 +254,16 @@ groups:
           хаоса"},"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:knockback":2,"minecraft:lunge":3,"minecraft:mending":1,"minecraft:power":5,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:lore":[{color:"gold",italic:0b,text:"легендарное
           копье созданное самим богом"}],"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_spear"},slot:3},{item:{components:{"minecraft:damage":9,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:5},{item:{count:1,id:"minecraft:totem_of_undying"},slot:6},{item:{count:64,id:"minecraft:wind_charge"},slot:7},{item:{count:64,id:"minecraft:golden_apple"},slot:8},{item:{count:64,id:"minecraft:end_stone"},slot:9},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:10},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:11},{item:{components:{"minecraft:damage":10,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:amethyst",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:damage":12,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:1,id:"minecraft:totem_of_undying"},slot:15},{item:{count:64,id:"minecraft:wind_charge"},slot:16},{item:{count:64,id:"minecraft:golden_apple"},slot:17},{item:{count:64,id:"minecraft:ender_chest"},slot:18},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:19},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":1},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:21},{item:{components:{"minecraft:damage":11,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:23},{item:{count:1,id:"minecraft:totem_of_undying"},slot:24},{item:{count:64,id:"minecraft:wind_charge"},slot:25},{item:{count:64,id:"minecraft:golden_apple"},slot:26}]'
       schema_version: 1
+  hunternull:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:cyan_shulker_box
+      count: 1
+      components:
+        minecraft:container: '[{item:{count:16,id:"minecraft:ender_pearl"},slot:0},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:1},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:2},{item:{components:{"minecraft:custom_name":"???","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_sword"},slot:3},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_axe"},slot:5},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:6},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{count:16,id:"minecraft:ender_pearl"},slot:9},{item:{count:64,id:"minecraft:breeze_rod"},slot:10},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:11},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{count:64,id:"minecraft:oak_log"},slot:13},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:15},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{count:16,id:"minecraft:ender_pearl"},slot:18},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:19},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:riptide":3,"minecraft:sharpness":5},"minecraft:repair_cost":7},count:1,id:"minecraft:trident"},slot:21},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:custom_name":"?","minecraft:enchantments":{"minecraft:breach":4,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":3},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:23},{item:{count:1,id:"minecraft:water_bucket"},slot:24},{item:{count:64,id:"minecraft:experience_bottle"},slot:25},{item:{count:64,id:"minecraft:experience_bottle"},slot:26}]'
+      schema_version: 1
 user-groups:
   kurorei: soldats
   infernus: leader
@@ -202,3 +272,24 @@ user-groups:
   identity_v: roketmacers
   giplerik: roketmacers
   swizzy012: soldats
+  judelow: spearmace
+  pio_n4k: roketmacers
+work-web:
+  professions:
+    builders: 2
+    raiders: 2
+    gatherers: 4
+    fighters: 4
+ai-civilization:
+  free-mode-default: false
+  leader-chat-feed: true
+  chat-throttle-ms: 6500
+  social-banter-interval-ms: 22000
+raiders:
+  allow-tnt: true
+  allow-fire: true
+  leader-safe-radius: 6
+hardcore-mode:
+  duration-ms: 180000
+  health: 20.0
+  strength-amplifier: 1
