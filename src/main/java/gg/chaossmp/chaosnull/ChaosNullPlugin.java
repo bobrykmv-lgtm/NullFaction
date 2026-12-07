@@ -707,8 +707,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return damager instanceof LivingEntity living ? living : null;
     }
 
-    // ==================== HAND HELD ACTION ITEM HELPERS ====================
-
     private void holdItemForAction(Zombie bot, NullBot data, ItemStack itemToHold, long durationMs, long now) {
         if (bot.getEquipment() == null || itemToHold == null || itemToHold.getType().isAir()) return;
         if (!data.holdingTemporaryItem) {
@@ -2465,8 +2463,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return copy;
     }
 
-    // ==================== ENUMS & RECORDS ====================
-
     private enum BotBehaviorState { FOLLOW, WATCH_STOP, MANUAL_STOP, COMBAT, DIGGING, FREE, RETREAT }
 
     private enum Profession {
@@ -2546,7 +2542,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         final EnumMap<Material, Integer> loanedItems = new EnumMap<>(Material.class);
         final Set<Material> deniedMaterialsThisCycle = new HashSet<>();
         final Deque<String> actionHistory = new ArrayDeque<>(12);
-        final List<String> wishlist = new ArrayList<>(List.of("Стрелы", "Золотые яблоки", "Камінь / Булыжник", "Еда"));
+        final List<String> wishlist = new ArrayList<>(List.of("Стрелы", "Золотые яблоки", "Камень / Булыжник", "Еда"));
 
         int goldenApples;
         int cobwebs;
@@ -2716,8 +2712,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== CENTRAL BRAIN: NullBotBrain ====================
-
     private final class NullBotBrain {
         final TradeDecisionEngine tradeDecisionEngine = new TradeDecisionEngine();
         final ResourceExchange resourceExchange = new ResourceExchange();
@@ -2867,7 +2861,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             lastCrowdVolleyMs = now;
             NullBot leaderBot = shooters.get(0).data();
             String cipher = digitalEncoder.encodeCrowdVolley(leaderBot, shooters.size());
-            sendLeaderFeed(leaderBot, "[" + cipher + "] СТРІЛЯЄМО ТОВПОЮ! Заряджаємо луки та перевіряємо радіус!", now);
+            sendLeaderFeed(leaderBot, "[" + cipher + "] СТРЕЛЯЕМ ТОЛПОЙ! Заряжаем луки и проверяем радиус!", now);
 
             for (ArcherUnit unit : shooters) {
                 beginBowCharge(unit.bot(), unit.data(), commonTarget, true, now);
@@ -2977,8 +2971,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return best;
         }
     }
-
-    // ==================== TRADING & RESOURCE COMPONENTS ====================
 
     private final class TradeDecisionEngine {
         double itemValueForProfession(NullBot bot, Material mat) {
@@ -3354,8 +3346,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== POSITION, PEARL & MOVEMENT COMPONENTS ====================
-
     private final class PositionEvaluator {
         boolean isSafeLandingSpot(World world, Location loc, LivingEntity threat) {
             if (world == null || loc == null) return false;
@@ -3582,8 +3572,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== COMBAT DISCIPLINE & RETREAT PROCESSOR ====================
-
     private final class CombatDiscipline {
         private final EnderPearlDecisionEngine pearlEngine;
         private final CombatMovementPlanner movementPlanner;
@@ -3725,8 +3713,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return attr != null ? attr.getValue() : BOT_NORMAL_HP;
     }
 
-    // ==================== DIGITAL DICTIONARY, ENCODER & DECODER ====================
-
     private static final class DigitalDictionary {
         private final Map<String, Integer> tokenToCode = new LinkedHashMap<>();
 
@@ -3859,8 +3845,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== RESOURCE TRANSFER & BOT TRADING ====================
-
     private final class ResourceTransfer {
         boolean deliverTaskItemsToLeader(Zombie bot, NullBot data, Player leader, Material focusMaterial, long now) {
             if (leader == null || !leader.isOnline() || !leader.getWorld().equals(bot.getWorld())) return false;
@@ -3897,8 +3881,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         private final ResourceTransfer transfer;
         BotTrading(ResourceTransfer transfer) { this.transfer = transfer; }
     }
-
-    // ==================== ITEM PICKUP ====================
 
     private final class ItemPickup {
         void stepPickup(Zombie bot, NullBot data, long now) {
@@ -3945,8 +3927,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             };
         }
     }
-
-    // ==================== WORK WEB ====================
 
     private final class WorkWeb {
         private final EnumMap<Profession, Integer> weights = new EnumMap<>(Profession.class);
@@ -4000,8 +3980,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
     }
-
-    // ==================== BUILDER AI ====================
 
     private final class BuilderAI {
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
@@ -4092,8 +4070,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return null;
         }
     }
-
-    // ==================== RAIDER AI ====================
 
     private final class RaiderAI {
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
@@ -4206,8 +4182,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== GATHERER AI ====================
-
     private final class GathererAI {
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
             if (now - data.lastWorkStepMs < 1_300L) return true;
@@ -4292,8 +4266,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== FIGHTER AI ====================
-
     private final class FighterAI {
         LivingEntity findHostileTarget(Zombie bot, NullBot data) {
             double bestDistSq = AGGRO_RANGE_SQ;
@@ -4328,8 +4300,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             nullBotBrain.combatDiscipline.stepDisciplinedCombat(bot, null, target, data, now);
         }
     }
-
-    // ==================== HARDCORE MODE ====================
 
     private final class HardcoreMode {
         private boolean active = false;
@@ -4443,8 +4413,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    // ==================== DIGITAL COMMUNICATION ====================
-
     private final class DigitalCommunication {
         void requestMissingResource(Zombie bot, NullBot requester, Material mat, int amount, String reason, int priority, long now) {
             if (now - requester.lastRequestMs < REQUEST_COOLDOWN_MS || requester.deniedMaterialsThisCycle.contains(mat)) return;
@@ -4510,8 +4478,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
     }
-
-    // ==================== LEADER COMMAND PROCESSOR ====================
 
     private final class LeaderCommandProcessor {
         void processLeaderChat(Player leader, String rawMessage) {
@@ -4616,10 +4582,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 boolean bringToLeader = containsAny(lower, "и принесите мне", "принесите мне", "принеси мне");
                 CivilTaskKind kind;
                 Material mat;
-                if (containsAny(lower, "желез", "заліз")) { kind = CivilTaskKind.GATHER_IRON; mat = Material.RAW_IRON; }
+                if (containsAny(lower, "желез")) { kind = CivilTaskKind.GATHER_IRON; mat = Material.RAW_IRON; }
                 else if (containsAny(lower, "дерев", "бревн", "доск")) { kind = CivilTaskKind.GATHER_WOOD; mat = Material.OAK_LOG; }
-                else if (containsAny(lower, "угол", "вугіл")) { kind = CivilTaskKind.GATHER_COAL; mat = Material.COAL; }
-                else if (containsAny(lower, "ед", "хлеб", "хліб")) { kind = CivilTaskKind.GATHER_FOOD; mat = Material.BREAD; }
+                else if (containsAny(lower, "угол")) { kind = CivilTaskKind.GATHER_COAL; mat = Material.COAL; }
+                else if (containsAny(lower, "ед", "хлеб")) { kind = CivilTaskKind.GATHER_FOOD; mat = Material.BREAD; }
                 else if (containsAny(lower, "растен", "семен", "пшениц")) { kind = CivilTaskKind.GATHER_CROPS; mat = Material.WHEAT_SEEDS; }
                 else if (containsAny(lower, "зомби", "моб")) { kind = CivilTaskKind.GATHER_MOBS; mat = Material.BONE; }
                 else { kind = CivilTaskKind.GATHER_IRON; mat = Material.RAW_IRON; }
@@ -4628,7 +4594,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
-            if (rows != null || containsAny(lower, "стройте", "строй", "стройтесь", "постройтесь", "ряд", "ряды", "ряди")) {
+            if (rows != null || containsAny(lower, "стройте", "строй", "стройтесь", "постройтесь", "ряд", "ряды")) {
                 for (NullBot bot : ownedBots) {
                     bot.stopGroupId = null;
                     bot.currentTargetId = null;
@@ -4812,15 +4778,3 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return Collections.emptyList();
     }
 }
-```[cite: 2, 3]
-
----
-
-### 2. Що варто перевірити у `config.yml`
-
-У твоєму поточному `config.yml` значення `arrows-per-bot` вже задано (`64`), а `hardcore-mode.duration-ms` стоїть `180000` (3 хвилини)[cite: 2]. Якщо хочеш, щоб боти частіше мали стріли для лука, переконайся, що в `bot-config.arrows-per-bot` вказано достатню кількість стріл при спавні[cite: 2].
-
-*Перевірка після оновлення плагіна:*
-1. Зайди за лідера (`Infernus`) — ефект невидимості має знятися/не видаватися[cite: 2, 3].
-2. Увімкни хардкор (`/chaosnull bot hardcore on`), а потім вимкни (`/chaosnull bot hardcore off`) — боти мають скинути баф сили, відновити нормальне здоров'я та вийти з агресивного хардкор-режиму[cite: 3].
-3. У простому режимі боти зі стрілами в запасі тепер періодично заряджають лук і стріляють по ворогах, але значно рідше, ніж у хардкорі[cite: 3].
