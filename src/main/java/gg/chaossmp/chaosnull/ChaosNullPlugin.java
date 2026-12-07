@@ -97,7 +97,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long COBWEB_COOLDOWN_MS = 4_200L;
     private static final long COBWEB_PREDICT_COOLDOWN_MS = 3_800L;
     private static final long COBWEB_BURST_STEP_MS = 220L;
-    private static final long BOW_COMBAT_COOLDOWN_MS = 12_000L;
+    private static final long BOW_NORMAL_COOLDOWN_MS = 22_000L;
+    private static final long BOW_HARDCORE_COOLDOWN_MS = 8_500L;
     private static final long XP_BOTTLE_COOLDOWN_MS = 1_200L;
     private static final long END_STONE_COOLDOWN_MS = 900L;
     private static final long PEARL_COOLDOWN_MS = 3_000L;
@@ -108,7 +109,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long SOCIAL_BANTER_INTERVAL_MS = 20_000L;
     private static final long TRADE_COOLDOWN_MS = 5_500L;
     private static final long REQUEST_COOLDOWN_MS = 5_500L;
-    private static final long VOLLEY_COOLDOWN_MS = 14_000L;
+    private static final long VOLLEY_NORMAL_COOLDOWN_MS = 26_000L;
+    private static final long VOLLEY_HARDCORE_COOLDOWN_MS = 11_000L;
     private static final long BOW_CHARGE_DURATION_MS = 900L;
     private static final double VOLLEY_BLAST_RADIUS = 7.5;
 
@@ -226,16 +228,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Bukkit.getPluginManager().registerEvents(this, this);
 
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (isNullMember(online)) {
-                ensureInfiniteInvisibility(online);
-            }
+            syncPlayerInvisibility(online);
         }
 
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player online : Bukkit.getOnlinePlayers()) {
-                if (isNullMember(online)) {
-                    ensureInfiniteInvisibility(online);
-                }
+                syncPlayerInvisibility(online);
             }
         }, FIVE_MINUTES_TICKS, FIVE_MINUTES_TICKS);
 
@@ -455,8 +453,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         saveConfig();
     }
 
-    private void ensureInfiniteInvisibility(Player player) {
+    private void syncPlayerInvisibility(Player player) {
         if (player == null || !player.isOnline()) return;
+        if (isStrictLeaderPlayer(player)) {
+            clearInvisibility(player);
+            return;
+        }
+        if (isNullMember(player)) {
+            ensureInfiniteInvisibility(player);
+        }
+    }
+
+    private void ensureInfiniteInvisibility(Player player) {
+        if (player == null || !player.isOnline() || isStrictLeaderPlayer(player)) return;
         PotionEffect existing = player.getPotionEffect(PotionEffectType.INVISIBILITY);
         if (existing == null || (!existing.isInfinite() && existing.getDuration() < 200)) {
             player.addPotionEffect(new PotionEffect(
@@ -772,8 +781,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!nullMembers.contains(lower)) return;
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (!player.isOnline() || !isNullMember(player)) return;
-            ensureInfiniteInvisibility(player);
+            if (!player.isOnline()) return;
+            syncPlayerInvisibility(player);
 
             if (isCompletelyEmpty(player)) {
                 String assignedGroup = userGroups.get(lower);
@@ -1135,15 +1144,26 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 sendMsg(sender, "usage");
                 return true;
             }
+            Player oldLeaderPlayer = hasLeader() ? Bukkit.getPlayerExact(leaderName) : null;
             String newLeader = args[1].trim();
             if (newLeader.equalsIgnoreCase("clear") || newLeader.equalsIgnoreCase("none")) {
                 leaderName = "";
                 saveData();
+                if (oldLeaderPlayer != null && oldLeaderPlayer.isOnline()) {
+                    syncPlayerInvisibility(oldLeaderPlayer);
+                }
                 sendMsg(sender, "leader-cleared");
                 return true;
             }
             leaderName = newLeader;
             saveData();
+            if (oldLeaderPlayer != null && oldLeaderPlayer.isOnline()) {
+                syncPlayerInvisibility(oldLeaderPlayer);
+            }
+            Player newLeaderPlayer = Bukkit.getPlayerExact(leaderName);
+            if (newLeaderPlayer != null && newLeaderPlayer.isOnline()) {
+                syncPlayerInvisibility(newLeaderPlayer);
+            }
             sendMsg(sender, "leader-set", "{leader}", leaderName);
             return true;
         }
@@ -1205,7 +1225,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 userGroups.put(targetLower, groupName);
                 saveData();
                 Player onlineTarget = Bukkit.getPlayerExact(targetName);
-                if (onlineTarget != null) ensureInfiniteInvisibility(onlineTarget);
+                if (onlineTarget != null) syncPlayerInvisibility(onlineTarget);
                 sendMsg(sender, "group-user-set", "{player}", targetName, "{group}", groupName);
             }
             case "add" -> {
@@ -1221,7 +1241,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
                 saveData();
                 Player onlineTarget = Bukkit.getPlayerExact(targetName);
-                if (onlineTarget != null) ensureInfiniteInvisibility(onlineTarget);
+                if (onlineTarget != null) syncPlayerInvisibility(onlineTarget);
                 sendMsg(sender, "added", "{player}", targetName);
             }
             case "off" -> {
@@ -1561,7 +1581,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         ItemStack staged = stagedBotKirka.remove(uuid);
                         if (staged != null) savedBotKirka = staged.clone();
                         saveData();
-                        sendBotDirect(leader, "<green>Кирка ботов NULL сохраннена в конфиг!");
+                        sendBotDirect(leader, "<green>Кирка ботов NULL сохранён в конфиг!");
                     }
                     case "clear" -> {
                         stagedBotKirka.remove(uuid);
@@ -1913,7 +1933,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             lastSocialBanterMs = now;
             digitalCommunication.triggerAmbientCivilizationExchange(now);
         }
-        if (now - lastCrowdVolleyMs >= VOLLEY_COOLDOWN_MS) {
+
+        long volleyCooldown = hardcoreMode.isActive() ? VOLLEY_HARDCORE_COOLDOWN_MS : VOLLEY_NORMAL_COOLDOWN_MS;
+        if (now - lastCrowdVolleyMs >= volleyCooldown) {
             nullBotBrain.tryInitiateCrowdBowVolley(now);
         }
     }
@@ -2747,7 +2769,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             LivingEntity target = resolveValidTarget(bot, data);
-            if (target == null && hardcoreMode.isActive()) {
+            if (target == null && (hardcoreMode.isActive() || data.freeMode)) {
                 target = fighterAI.findHostileTarget(bot, data);
             }
 
@@ -2786,6 +2808,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
 
+            if (!hardcoreMode.isActive() && data.arrows > 0 && (now - data.lastBowShotMs >= BOW_NORMAL_COOLDOWN_MS)) {
+                LivingEntity casualTarget = fighterAI.findHostileTarget(bot, data);
+                if (casualTarget != null && bot.getLocation().distanceSquared(casualTarget.getLocation()) <= 24.0 * 24.0
+                        && ThreadLocalRandom.current().nextInt(100) < 12) {
+                    beginBowCharge(bot, data, casualTarget, false, now);
+                    return;
+                }
+            }
+
             if (owner == null || !owner.isOnline() || owner.isDead()) {
                 if (data.freeMode || hardcoreMode.isActive()) {
                     stepCivilizationAutonomous(bot, null, data, now);
@@ -2813,12 +2844,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         void tryInitiateCrowdBowVolley(long now) {
             List<ArcherUnit> shooters = new ArrayList<>();
             LivingEntity commonTarget = null;
+            boolean isHardcore = hardcoreMode.isActive();
+            long minBowCooldown = isHardcore ? BOW_HARDCORE_COOLDOWN_MS : BOW_NORMAL_COOLDOWN_MS;
+
             for (NullBot b : activeBots.values()) {
                 if (b.isStopped() || b.retreatActive || b.arrows <= 0 || b.cobwebBurstRemaining > 0) continue;
+                if (now - b.lastBowShotMs < minBowCooldown) continue;
                 Entity e = Bukkit.getEntity(b.botId);
                 if (!(e instanceof Zombie z) || !z.isValid() || z.isDead()) continue;
                 LivingEntity t = resolveValidTarget(z, b);
-                if (t == null && (b.freeMode || hardcoreMode.isActive())) {
+                if (t == null && (b.freeMode || isHardcore)) {
                     t = fighterAI.findHostileTarget(z, b);
                 }
                 if (t != null && z.getLocation().distanceSquared(t.getLocation()) <= 26.0 * 26.0) {
@@ -2826,7 +2861,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     if (commonTarget == null) commonTarget = t;
                 }
             }
-            if (shooters.size() < 2 || commonTarget == null || ThreadLocalRandom.current().nextInt(100) >= 35) return;
+            int triggerChance = isHardcore ? 35 : 14;
+            if (shooters.size() < 2 || commonTarget == null || ThreadLocalRandom.current().nextInt(100) >= triggerChance) return;
 
             lastCrowdVolleyMs = now;
             NullBot leaderBot = shooters.get(0).data();
@@ -2907,7 +2943,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             Arrow arrow = bot.launchProjectile(Arrow.class, vel);
             arrow.setShooter(bot);
-            arrow.setDamage(hardcoreMode.isActive() ? 4.5 : 3.0);
+            arrow.setDamage(hardcoreMode.isActive() ? 4.5 : 2.5);
             arrow.setPickupStatus(Arrow.PickupStatus.DISALLOWED);
             bot.swingMainHand();
             bot.getWorld().playSound(eye, Sound.ENTITY_ARROW_SHOOT, 1.0f, 1.05f);
@@ -3397,12 +3433,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             double dist = botLoc.distance(targetLoc);
+            boolean isHardcore = hardcoreMode.isActive();
+            long bowCooldown = isHardcore ? BOW_HARDCORE_COOLDOWN_MS : BOW_NORMAL_COOLDOWN_MS;
+            int shotChance = isHardcore ? 14 : 6;
             if (!data.chargingBow
                     && data.cobwebBurstRemaining <= 0
                     && data.arrows > 0
-                    && dist >= 10.0 && dist <= 22.0
-                    && (now - data.lastBowShotMs >= BOW_COMBAT_COOLDOWN_MS)
-                    && ThreadLocalRandom.current().nextInt(100) < 10) {
+                    && dist >= 8.0 && dist <= 24.0
+                    && (now - data.lastBowShotMs >= bowCooldown)
+                    && ThreadLocalRandom.current().nextInt(100) < shotChance) {
                 nullBotBrain.beginBowCharge(bot, data, target, false, now);
             }
         }
@@ -4342,6 +4381,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         void restoreNormalHealthIfNeeded(Zombie bot, NullBot data) {
+            if (!data.hardcoreApplied && !data.freeMode && bot.hasPotionEffect(PotionEffectType.STRENGTH)) {
+                bot.removePotionEffect(PotionEffectType.STRENGTH);
+            }
             if (!data.hardcoreApplied) return;
             bot.removePotionEffect(PotionEffectType.STRENGTH);
             AttributeInstance maxHp = bot.getAttribute(Attribute.MAX_HEALTH);
@@ -4352,6 +4394,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.hardcoreApplied = false;
             data.temporaryProfession = null;
             data.currentTargetId = null;
+            data.chargingBow = false;
+            data.crowdVolleyActive = false;
+            data.freeMode = freeModeDefault;
             data.state = data.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
             data.recordAction("Вышел из HARDCORE MODE");
         }
@@ -4364,8 +4409,23 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             this.active = false;
             this.expiresAtMs = 0L;
             for (NullBot bot : activeBots.values()) {
+                bot.hardcoreApplied = false;
+                bot.temporaryProfession = null;
+                bot.currentTargetId = null;
+                bot.chargingBow = false;
+                bot.crowdVolleyActive = false;
+                bot.freeMode = freeModeDefault;
+                bot.state = bot.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
                 Entity e = Bukkit.getEntity(bot.botId);
-                if (e instanceof Zombie z && z.isValid() && !z.isDead()) restoreNormalHealthIfNeeded(z, bot);
+                if (e instanceof Zombie z && z.isValid() && !z.isDead()) {
+                    z.removePotionEffect(PotionEffectType.STRENGTH);
+                    AttributeInstance maxHp = z.getAttribute(Attribute.MAX_HEALTH);
+                    if (maxHp != null) {
+                        maxHp.setBaseValue(BOT_NORMAL_HP);
+                        if (z.getHealth() > BOT_NORMAL_HP) z.setHealth(BOT_NORMAL_HP);
+                    }
+                    releaseHeldActionItem(z, bot);
+                }
             }
             if (lastLeaderId != null) {
                 Player leader = Bukkit.getPlayer(lastLeaderId);
@@ -4752,3 +4812,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return Collections.emptyList();
     }
 }
+```[cite: 2, 3]
+
+---
+
+### 2. Що варто перевірити у `config.yml`
+
+У твоєму поточному `config.yml` значення `arrows-per-bot` вже задано (`64`), а `hardcore-mode.duration-ms` стоїть `180000` (3 хвилини)[cite: 2]. Якщо хочеш, щоб боти частіше мали стріли для лука, переконайся, що в `bot-config.arrows-per-bot` вказано достатню кількість стріл при спавні[cite: 2].
+
+*Перевірка після оновлення плагіна:*
+1. Зайди за лідера (`Infernus`) — ефект невидимості має знятися/не видаватися[cite: 2, 3].
+2. Увімкни хардкор (`/chaosnull bot hardcore on`), а потім вимкни (`/chaosnull bot hardcore off`) — боти мають скинути баф сили, відновити нормальне здоров'я та вийти з агресивного хардкор-режиму[cite: 3].
+3. У простому режимі боти зі стрілами в запасі тепер періодично заряджають лук і стріляють по ворогах, але значно рідше, ніж у хардкорі[cite: 3].
