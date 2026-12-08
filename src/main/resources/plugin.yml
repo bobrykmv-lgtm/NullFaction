@@ -2,16 +2,17 @@ name: ChaosNull
 version: 1.0.0
 main: gg.chaossmp.chaosnull.ChaosNullPlugin
 api-version: '1.21'
-author: ChaosSMP
-description: NULL faction, custom totem, shulker groups, and autonomous AI bots for ChaosSMP.
+author: Infernus
+description: Фракция и бойцы NULL для Chaos SMP (LeafMC 1.21.11)
 
 commands:
   chaosnull:
-    description: Main command for ChaosNull faction and bot management.
-    usage: /<command> <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot>
-    aliases: [cnull, null]
+    description: Главная команда управления фракцией и ботами NULL
+    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot>
+    aliases: [cnull, nullfaction]
+    permission: chaosnull.use
 
 permissions:
-  chaosnull.admin:
-    description: Grants access to ChaosNull management commands.
-    default: op
+  chaosnull.use:
+    description: Доступ к командам фракции NULL
+    default: true
