@@ -5557,7 +5557,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                      BREAD, COOKED_BEEF, COOKED_PORKCHOP, APPLE, CARROT, POTATO,
                      COBBLESTONE, OAK_PLANKS, OAK_LOG, SPRUCE_LOG, BIRCH_LOG,
                      RAW_IRON, IRON_INGOT, COAL, RAW_GOLD, GOLD_INGOT, DIAMOND,
-                     TNT, FLINT_AND_STEEL, WHEAT, SEEDS, STRING, FEATHER, BONE -> true;
+                     TNT, FLINT_AND_STEEL, WHEAT, WHEAT_SEEDS, STRING, FEATHER, BONE -> true;
                 default -> data.getEffectiveProfession() == Profession.GATHERERS && mat.isBlock();
             };
         }
