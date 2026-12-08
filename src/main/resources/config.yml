@@ -6,13 +6,15 @@ members:
 - _adina_
 - alinex
 - giplerik
-- identity_v
 - infernus
 - judelow
 - kurorei
 - low
+- overlord_9029
 - pio_n4k
 - swizzy012
+- the_fool02
+- verderi
 
 # Настройки и шаблоны экипировки ботов NULL (сохраняются автоматически через /chaosnull bot ...)
 bot-config:
@@ -264,16 +266,28 @@ groups:
       components:
         minecraft:container: '[{item:{count:16,id:"minecraft:ender_pearl"},slot:0},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:1},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:2},{item:{components:{"minecraft:custom_name":"???","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_sword"},slot:3},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_axe"},slot:5},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:6},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{count:16,id:"minecraft:ender_pearl"},slot:9},{item:{count:64,id:"minecraft:breeze_rod"},slot:10},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:11},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{count:64,id:"minecraft:oak_log"},slot:13},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:15},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{count:16,id:"minecraft:ender_pearl"},slot:18},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:19},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:riptide":3,"minecraft:sharpness":5},"minecraft:repair_cost":7},count:1,id:"minecraft:trident"},slot:21},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:custom_name":"?","minecraft:enchantments":{"minecraft:breach":4,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":3},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:23},{item:{count:1,id:"minecraft:water_bucket"},slot:24},{item:{count:64,id:"minecraft:experience_bottle"},slot:25},{item:{count:64,id:"minecraft:experience_bottle"},slot:26}]'
       schema_version: 1
+  thefool02:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:red_shulker_box
+      count: 1
+      components:
+        minecraft:container: '[{item:{count:64,id:"minecraft:golden_apple"},slot:0},{item:{count:64,id:"minecraft:oak_log"},slot:1},{item:{count:64,id:"minecraft:golden_apple"},slot:2},{item:{components:{"minecraft:banner_patterns":[{color:"yellow",pattern:"minecraft:mojang"},{color:"yellow",pattern:"minecraft:triangle_bottom"},{color:"black",pattern:"minecraft:rhombus"},{color:"red",pattern:"minecraft:gradient"},{color:"yellow",pattern:"minecraft:triangles_bottom"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:3},{item:{components:{"minecraft:damage":9,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:custom_name":"Im
+          Flame","minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{count:1,id:"minecraft:totem_of_undying"},slot:6},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{count:64,id:"minecraft:cooked_beef"},slot:9},{item:{count:64,id:"minecraft:experience_bottle"},slot:10},{item:{count:64,id:"minecraft:golden_apple"},slot:11},{item:{components:{"minecraft:damage":10,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:custom_name":"Flame","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:damage":12,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:1,id:"minecraft:totem_of_undying"},slot:15},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{count:64,id:"minecraft:arrow"},slot:18},{item:{count:64,id:"minecraft:ender_chest"},slot:19},{item:{count:64,id:"minecraft:golden_apple"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:flame":1,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:bow"},slot:21},{item:{components:{"minecraft:damage":11,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:custom_name":"Null","minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:23},{item:{count:1,id:"minecraft:totem_of_undying"},slot:24},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:25},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:26}]'
+      schema_version: 1
 user-groups:
   kurorei: soldats
   infernus: leader
   low: spearmace
   alinex: commander
-  identity_v: roketmacers
   giplerik: roketmacers
   swizzy012: soldats
   judelow: spearmace
   pio_n4k: roketmacers
+  verderi: spearmace
+  the_fool02: commander
 work-web:
   professions:
     builders: 2
