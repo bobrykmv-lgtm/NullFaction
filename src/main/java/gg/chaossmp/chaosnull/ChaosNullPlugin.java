@@ -30,7 +30,6 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
-import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.ThrownExpBottle;
 import org.bukkit.entity.Warden;
 import org.bukkit.entity.WindCharge;
@@ -43,6 +42,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
+import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -99,17 +99,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long APPLE_TICK_EFFECT_MS = 350L;
     private static final long APPLE_REUSE_COOLDOWN_MS = 4_500L;
 
-    // Честные тайминги павутини (пункт 4 ТЗ)
     private static final long COBWEB_MIN_REACTION_DELAY_MS = 950L;
     private static final long COBWEB_MAX_REACTION_DELAY_MS = 1_750L;
     private static final long COBWEB_BOT_COOLDOWN_MS = 7_500L;
     private static final long COBWEB_TARGET_GRACE_MS = 6_200L;
 
-    // Тайминги спеціальних класів (Macers / SE / ME)
     private static final long WIND_CHARGE_COOLDOWN_MS = 3_400L;
     private static final long MACE_STRIKE_COOLDOWN_MS = 950L;
     private static final long SPEAR_STRIKE_COOLDOWN_MS = 750L;
     private static final int COMBAT_GROUP_UNIT_SIZE = 4;
+    private static final int DEFAULT_ROLE_TOTEMS = 4;
 
     private static final long BOW_NORMAL_COOLDOWN_MS = 22_000L;
     private static final long BOW_HARDCORE_COOLDOWN_MS = 8_500L;
@@ -126,7 +125,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long VOLLEY_NORMAL_COOLDOWN_MS = 26_000L;
     private static final long VOLLEY_HARDCORE_COOLDOWN_MS = 11_000L;
     private static final long BOW_CHARGE_DURATION_MS = 900L;
-    private static final double VOLLEY_BLAST_RADIUS = 7.5;
 
     private static final List<Material> TRADEABLE_POOL = List.of(
             Material.COBBLESTONE,
@@ -164,6 +162,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Set<String> nullMembers = new HashSet<>();
     private final Set<String> definedGroups = new LinkedHashSet<>();
     private final Map<String, ItemStack> groupShulkers = new LinkedHashMap<>();
+    private final Map<String, Boolean> groupInvisibility = new LinkedHashMap<>();
     private final Map<String, String> userGroups = new HashMap<>();
     private final NamespacedKey nullTotemKey = new NamespacedKey(this, "totem_of_null");
     private final NamespacedKey botOwnerKey = new NamespacedKey(this, "null_bot_owner");
@@ -173,14 +172,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<UUID, Integer> nextStopGroupNumber = new HashMap<>();
     private final Map<UUID, Long> targetCobwebGraceUntilMs = new HashMap<>();
 
-    // Пресети звичайних солдатів
     private final Map<UUID, ItemStack[]> stagedBotArmor = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotSword = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotAxe = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotKirka = new HashMap<>();
     private final Map<UUID, ItemStack> stagedBotShield = new HashMap<>();
 
-    // Пресети нових бойових ролей (MACERS, SE, ME)
     private final EnumMap<NullRole, RoleKitPreset> savedRolePresets = new EnumMap<>(NullRole.class);
     private final Map<UUID, EnumMap<NullRole, RoleKitPreset>> stagedRolePresets = new HashMap<>();
 
@@ -219,6 +216,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private int enderPearlsPerBot = 16;
     private int arrowsPerBot = 32;
     private int windChargesPerBot = 32;
+    private int combatRoleTotems = DEFAULT_ROLE_TOTEMS;
     private double botHealThresholdHp = 8.0;
     private double formationBackDistance = 2.4;
     private double formationRowSpacing = 1.6;
@@ -268,7 +266,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }, FIVE_MINUTES_TICKS, FIVE_MINUTES_TICKS);
 
-        // Тік раз на 2 тіки (100 мс) для плавного польоту на елітрах і точного розрахунку мейс-ударів
         this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 2L, 2L);
 
         getLogger().info("ChaosNull (LeafMC 1.21.11) включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
@@ -299,6 +296,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
         if (!getConfig().isSet("bot-config.wind-charges-per-bot")) {
             getConfig().set("bot-config.wind-charges-per-bot", 32);
+        }
+        if (!getConfig().isSet("bot-config.totems-per-role-bot")) {
+            getConfig().set("bot-config.totems-per-role-bot", DEFAULT_ROLE_TOTEMS);
         }
         if (!getConfig().isSet("ai-civilization.free-mode-default")) {
             getConfig().set("ai-civilization.free-mode-default", false);
@@ -356,12 +356,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         definedGroups.clear();
         groupShulkers.clear();
+        groupInvisibility.clear();
         ConfigurationSection groupsSection = getConfig().getConfigurationSection("groups");
         if (groupsSection != null) {
             for (String rawGroup : groupsSection.getKeys(false)) {
                 String groupKey = normalizeGroupName(rawGroup);
                 if (groupKey.isEmpty()) continue;
                 definedGroups.add(groupKey);
+                groupInvisibility.put(groupKey, groupsSection.getBoolean(rawGroup + ".invisibility", true));
                 ItemStack groupItem = groupsSection.getItemStack(rawGroup + ".shulker");
                 if (groupItem != null && isShulkerBox(groupItem)) {
                     ItemStack copy = groupItem.clone();
@@ -391,6 +393,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         enderPearlsPerBot = Math.max(0, getConfig().getInt("bot-config.ender-pearls-per-bot", 16));
         arrowsPerBot = Math.max(0, getConfig().getInt("bot-config.arrows-per-bot", 32));
         windChargesPerBot = Math.max(0, getConfig().getInt("bot-config.wind-charges-per-bot", 32));
+        combatRoleTotems = Math.max(0, getConfig().getInt("bot-config.totems-per-role-bot", DEFAULT_ROLE_TOTEMS));
         botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 8.0)));
 
         formationBackDistance = Math.max(1.2, getConfig().getDouble("bot-config.formation.back-distance", 2.4));
@@ -405,7 +408,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             savedBotArmor[2] = cloneOrNull(botArmorSec.getItemStack("leggings"));
             savedBotArmor[3] = cloneOrNull(botArmorSec.getItemStack("boots"));
         }
-        savedBotSword = cloneOrNull(getConfig().getItemStack("bot-config.sword"));
+        savedBotSword = cloneOrNull(getConfig().getConfigurationSection("bot-config") != null ? getConfig().getItemStack("bot-config.sword") : null);
         savedBotAxe = cloneOrNull(getConfig().getItemStack("bot-config.axe"));
         savedBotKirka = cloneOrNull(getConfig().getItemStack("bot-config.kirka"));
         savedBotShield = cloneShieldOrNull(getConfig().getItemStack("bot-config.shield"));
@@ -458,6 +461,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         for (String group : definedGroups) {
             getConfig().set("groups." + group + ".created", true);
+            getConfig().set("groups." + group + ".invisibility", groupInvisibility.getOrDefault(group, true));
             ItemStack shulker = groupShulkers.get(group);
             if (shulker != null) {
                 getConfig().set("groups." + group + ".shulker", shulker.clone());
@@ -479,6 +483,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("bot-config.ender-pearls-per-bot", enderPearlsPerBot);
         getConfig().set("bot-config.arrows-per-bot", arrowsPerBot);
         getConfig().set("bot-config.wind-charges-per-bot", windChargesPerBot);
+        getConfig().set("bot-config.totems-per-role-bot", combatRoleTotems);
         getConfig().set("bot-config.heal-threshold-hp", botHealThresholdHp);
         getConfig().set("bot-config.formation.back-distance", formationBackDistance);
         getConfig().set("bot-config.formation.row-spacing", formationRowSpacing);
@@ -521,13 +526,41 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         saveConfig();
     }
 
+    private boolean isGroupInvisibilityEnabled(String groupName) {
+        if (groupName == null || groupName.isEmpty()) return true;
+        return groupInvisibility.getOrDefault(groupName, true);
+    }
+
+    private void applyGroupInvisibilityState(String groupName, boolean enabled) {
+        String norm = normalizeGroupName(groupName);
+        groupInvisibility.put(norm, enabled);
+        for (Map.Entry<String, String> entry : userGroups.entrySet()) {
+            if (norm.equals(entry.getValue())) {
+                Player target = Bukkit.getPlayerExact(entry.getKey());
+                if (target != null && target.isOnline()) {
+                    if (enabled && !isStrictLeaderPlayer(target)) {
+                        ensureInfiniteInvisibility(target);
+                    } else if (!enabled && !isStrictLeaderPlayer(target)) {
+                        clearInvisibility(target);
+                    }
+                }
+            }
+        }
+    }
+
     private void syncPlayerInvisibility(Player player) {
         if (player == null || !player.isOnline()) return;
         if (isStrictLeaderPlayer(player)) {
             clearInvisibility(player);
             return;
         }
-        if (isNullMember(player)) {
+        String lower = player.getName().toLowerCase(Locale.ROOT);
+        if (nullMembers.contains(lower)) {
+            String assignedGroup = userGroups.get(lower);
+            if (assignedGroup != null && !isGroupInvisibilityEnabled(assignedGroup)) {
+                clearInvisibility(player);
+                return;
+            }
             ensureInfiniteInvisibility(player);
         }
     }
@@ -726,6 +759,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     world.dropItemNaturally(loc, spearItem.clone());
                 }
             }
+            dropMaterialStacks(world, loc, Material.TOTEM_OF_UNDYING, data.totems);
             dropMaterialStacks(world, loc, Material.BOW, data.bows);
             dropMaterialStacks(world, loc, Material.ARROW, data.arrows);
             dropMaterialStacks(world, loc, Material.GOLDEN_APPLE, data.goldenApples);
@@ -1017,6 +1051,47 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
+    @EventHandler(ignoreCancelled = true)
+    public void onBotToggleGlide(EntityToggleGlideEvent event) {
+        NullBot data = activeBots.get(event.getEntity().getUniqueId());
+        if (data == null) return;
+        if (event.isGliding() && (data.isStopped() || data.retreatActive || data.state != BotBehaviorState.COMBAT)) {
+            event.setCancelled(true);
+            if (event.getEntity() instanceof Zombie z) {
+                z.setGliding(false);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBotLethalDamageTotem(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Zombie bot)) return;
+        NullBot data = activeBots.get(bot.getUniqueId());
+        if (data == null) return;
+        if (!data.hasCombatTotems()) return;
+
+        double remainingHealth = bot.getHealth() - event.getFinalDamage();
+        if (remainingHealth > 0.5) return;
+
+        event.setCancelled(true);
+        data.totems--;
+        double maxHp = resolveMaxHealth(bot);
+        bot.setHealth(Math.min(maxHp, Math.max(8.0, maxHp * 0.5)));
+        bot.clearActivePotionEffects();
+        bot.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 900, 1, false, false, false));
+        bot.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 100, 1, false, false, false));
+        bot.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 800, 0, false, false, false));
+        bot.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, PotionEffect.INFINITE_DURATION, 0, false, false, false));
+        if (hardcoreMode.isActive()) {
+            bot.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, hardcoreStrengthAmplifier, false, false, false));
+        }
+
+        Location loc = bot.getLocation().add(0, 1.0, 0);
+        bot.getWorld().playSound(loc, Sound.ITEM_TOTEM_USE, 1.0f, 1.0f);
+        bot.getWorld().spawnParticle(Particle.TOTEM_OF_UNDYING, loc, 35, 0.4, 0.5, 0.4, 0.12);
+        data.recordAction("Сработал тотем (осталось: " + data.totems + ")");
+    }
+
     @EventHandler
     public void onBotDeath(EntityDeathEvent event) {
         NullBot data = activeBots.remove(event.getEntity().getUniqueId());
@@ -1282,6 +1357,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     sendMsg(sender, "group-already-exists", "{group}", groupName);
                     return true;
                 }
+                groupInvisibility.putIfAbsent(groupName, true);
                 saveData();
                 sendMsg(sender, "group-created", "{group}", groupName);
             }
@@ -1296,6 +1372,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return true;
                 }
                 groupShulkers.remove(groupName);
+                groupInvisibility.remove(groupName);
                 userGroups.entrySet().removeIf(entry -> entry.getValue().equals(groupName));
                 getConfig().set("groups." + groupName, null);
                 for (Map.Entry<String, String> entry : userGroups.entrySet()) {
@@ -1305,7 +1382,42 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 sendMsg(sender, "group-deleted", "{group}", groupName);
             }
             case "group" -> {
-                if (args.length < 3 || !args[1].equalsIgnoreCase("user")) {
+                if (args.length < 2) {
+                    sendMsg(sender, "group-user-usage");
+                    return true;
+                }
+                String action = args[1].toLowerCase(Locale.ROOT);
+                if (action.equals("inv")) {
+                    if (args.length < 4) {
+                        sendBotDirect(sender, "Использование: <white>/chaosnull group inv <off|on> <группа>");
+                        return true;
+                    }
+                    String mode = args[2].toLowerCase(Locale.ROOT);
+                    boolean enableInv;
+                    if (mode.equals("on") || mode.equals("true") || mode.equals("1")) {
+                        enableInv = true;
+                    } else if (mode.equals("off") || mode.equals("false") || mode.equals("0")) {
+                        enableInv = false;
+                    } else {
+                        sendBotDirect(sender, "Использование: <white>/chaosnull group inv <off|on> <группа>");
+                        return true;
+                    }
+                    String groupName = normalizeGroupName(args[3]);
+                    if (!definedGroups.contains(groupName)) {
+                        sendMsg(sender, "group-not-found", "{group}", groupName);
+                        return true;
+                    }
+                    applyGroupInvisibilityState(groupName, enableInv);
+                    saveData();
+                    if (enableInv) {
+                        sendMsg(sender, "group-inv-on", "{group}", groupName);
+                    } else {
+                        sendMsg(sender, "group-inv-off", "{group}", groupName);
+                    }
+                    return true;
+                }
+
+                if (!action.equals("user") || args.length < 3) {
                     sendMsg(sender, "group-user-usage");
                     return true;
                 }
@@ -1787,7 +1899,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         String slotOrAction = args[2].toLowerCase(Locale.ROOT);
         UUID uuid = leader.getUniqueId();
 
-        // Прямой спавн: /chaosnull bot macers add <количество>
         if (slotOrAction.equals("add") && args.length >= 4) {
             try {
                 int count = Integer.parseInt(args[3]);
@@ -2080,6 +2191,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 Profession assignedProf = (role == NullRole.SOLDIER)
                         ? workWeb.chooseProfession(existingCount + i)
                         : Profession.FIGHTERS;
+                int totemsForBot = role.supportsTotems() ? combatRoleTotems : 0;
                 NullBot data = new NullBot(
                         bot.getUniqueId(),
                         leader.getUniqueId(),
@@ -2095,6 +2207,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         arrowsPerBot,
                         windChargesPerBot,
                         1,
+                        totemsForBot,
                         existingCount + i
                 );
                 applyRoleKitToBot(bot, data);
@@ -2108,7 +2221,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        // Сразу расставляем всех активных ботов лидера в структурированный строй (пункт 5 ТЗ)
         List<NullBot> squad = getActiveFormationBotsByOwner(leader.getUniqueId(), false);
         Map<UUID, Location> slots = formationLayoutEngine.computeFormationSlots(center, squad, null);
         for (NullBot b : squad) {
@@ -2166,7 +2278,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         ItemStack primaryWeapon = data.getPrimaryWeapon();
         eq.setItemInMainHand(cloneOrNull(primaryWeapon));
-        eq.setItemInOffHand(cloneShieldOrNull(savedBotShield));
+        if (data.role.supportsTotems() && data.totems > 0) {
+            eq.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING, 1));
+        } else {
+            eq.setItemInOffHand(cloneShieldOrNull(savedBotShield));
+        }
     }
 
     private void seedStarterCivilizationResources(NullBot data) {
@@ -2592,7 +2708,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     }
 
     private void lookDirectlyAtOwner(Zombie bot, Player owner) {
-        // Все боты в строю смотрят в том же направлении, что и лидер (пункт 5 ТЗ)
         bot.setRotation(owner.getLocation().getYaw(), 0.0f);
     }
 
@@ -2605,7 +2720,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        // Если бот после боя ещё в элитрах — возвращаем нагрудник в строю
         if (data.wearingElytra && data.storedChestplate != null && bot.getEquipment() != null) {
             bot.setGliding(false);
             bot.getEquipment().setChestplate(data.storedChestplate.clone());
@@ -2737,6 +2851,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int killed = 0;
         for (NullBot data : list) {
             cleanupExpiredCobweb(data, Long.MAX_VALUE);
+            data.totems = 0;
             activeBots.remove(data.botId);
             Entity e = Bukkit.getEntity(data.botId);
             if (e instanceof LivingEntity living && living.isValid() && !living.isDead()) {
@@ -2799,6 +2914,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             this.displayName = displayName;
             this.shortTag = shortTag;
             this.configKey = configKey;
+        }
+
+        boolean supportsTotems() {
+            return this == MACERS || this == ME || this == SE;
         }
 
         String allowedSlotsHint() {
@@ -2987,6 +3106,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int arrows;
         int windCharges;
         int bows;
+        int totems;
 
         boolean freeMode;
         boolean secondTeam;
@@ -3043,7 +3163,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         NullBot(UUID botId, UUID ownerId, String personaName, NullRole role, Profession primaryProfession,
                 boolean freeMode, int goldenApples, int cobwebs, int xpBottles, int endStones,
-                int enderPearls, int arrows, int windCharges, int bows, int spawnOrder) {
+                int enderPearls, int arrows, int windCharges, int bows, int totems, int spawnOrder) {
             this.botId = botId;
             this.ownerId = ownerId;
             this.personaName = personaName;
@@ -3059,7 +3179,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             this.arrows = arrows;
             this.windCharges = windCharges;
             this.bows = bows;
+            this.totems = this.role.supportsTotems() ? Math.max(0, totems) : 0;
             this.spawnOrder = spawnOrder;
+        }
+
+        boolean hasCombatTotems() {
+            return role.supportsTotems() && totems > 0;
         }
 
         ItemStack getPrimaryWeapon() {
@@ -3105,6 +3230,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case ARROW -> arrows;
                 case BOW -> bows;
                 case WIND_CHARGE -> windCharges;
+                case TOTEM_OF_UNDYING -> totems;
                 default -> backpack.getOrDefault(material, 0);
             };
         }
@@ -3119,6 +3245,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case WIND_CHARGE -> 6;
                 case ARROW -> 8;
                 case BOW -> 1;
+                case TOTEM_OF_UNDYING -> 2;
                 case BREAD -> 4;
                 default -> 4;
             };
@@ -3151,6 +3278,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case ARROW -> arrows += amount;
                 case BOW -> bows += amount;
                 case WIND_CHARGE -> windCharges += amount;
+                case TOTEM_OF_UNDYING -> {
+                    if (role.supportsTotems()) totems += amount;
+                    else backpack.put(material, backpack.getOrDefault(material, 0) + amount);
+                }
                 default -> backpack.put(material, backpack.getOrDefault(material, 0) + amount);
             }
             return true;
@@ -3167,6 +3298,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case ARROW -> { if (arrows < amount) return false; arrows -= amount; return true; }
                 case BOW -> { if (bows < amount) return false; bows -= amount; return true; }
                 case WIND_CHARGE -> { if (windCharges < amount) return false; windCharges -= amount; return true; }
+                case TOTEM_OF_UNDYING -> { if (totems < amount) return false; totems -= amount; return true; }
                 default -> {
                     int current = backpack.getOrDefault(material, 0);
                     if (current < amount) return false;
@@ -3178,10 +3310,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    /**
-     * Пункт 1 ТЗ: Null Macers — цифровой анализ дистанции/окна атаки,
-     * реальный бросок заряда ветра под себя, переключение на мейс и удар в падении.
-     */
     private final class MacerCombatController {
         void stepMacerCombat(Zombie bot, Player owner, LivingEntity target, NullBot data, long now) {
             Location botLoc = bot.getLocation();
@@ -3190,12 +3318,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             double dy = targetLoc.getY() - botLoc.getY();
             double hpRatio = bot.getHealth() / Math.max(1.0, resolveMaxHealth(bot));
 
-            // Внутренние цифровые мысли: оценка дистанции, потолка и выгодности мейс-выпада
             boolean hasCeilingAbove = isCeilingBlocked(botLoc, 6);
             boolean windReady = data.windCharges > 0 && (now - data.lastWindChargeMs >= WIND_CHARGE_COOLDOWN_MS);
             boolean optimalWindRange = dist >= 2.8 && dist <= 13.5 && Math.abs(dy) <= 7.0 && !hasCeilingAbove && hpRatio >= 0.35;
 
-            // Если бот уже в воздухе после заряда ветра и падает на цель — удар мейсом!
             if (!bot.isOnGround() && bot.getVelocity().getY() < -0.08 && dist <= 4.3) {
                 ItemStack mace = data.getMaceItem();
                 if (bot.getEquipment() != null) {
@@ -3229,7 +3355,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
-            // На земле: если ситуация выгодна — бросаем заряд ветра под себя
             if (windReady && optimalWindRange) {
                 data.windCharges--;
                 data.lastWindChargeMs = now;
@@ -3253,7 +3378,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
-            // Альтернативные действия, если заряд ветра невыгоден (потолок, мало HP, слишком близко или далеко)
             if (dist > 14.0 && data.enderPearls > 0 && (now - data.lastPearlMs >= PEARL_COOLDOWN_MS)) {
                 nullBotBrain.enderPearlDecisionEngine.tryExecutePearl(bot, owner, target, data, now);
                 return;
@@ -3297,10 +3421,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    /**
-     * Пункт 2 ТЗ: Null SE (Spear Elytra) — воздушный дрон-перехватчик.
-     * Оценивает высоту, дистанцию, вектор движения цели, избегает препятствий и бьёт копьём.
-     */
     private final class SpearElytraController {
         void stepSpearElytraCombat(Zombie bot, LivingEntity target, NullBot data, long now) {
             World world = bot.getWorld();
@@ -3312,7 +3432,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 bot.getEquipment().setItemInMainHand(data.getSpearItem().clone());
             }
 
-            // Взлёт / поддержание высоты как дрон через заряд ветра или восходящий импульс элитр
             double heightDiff = botLoc.getY() - targetLoc.getY();
             double horizDist = Math.hypot(targetLoc.getX() - botLoc.getX(), targetLoc.getZ() - botLoc.getZ());
 
@@ -3336,18 +3455,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             bot.setGliding(true);
             data.windLeapProtectedUntilMs = now + 2_000L;
 
-            // Прогноз точки перехвата по скорости движения цели
             Vector targetVel = target.getVelocity().clone().setY(0);
             Location intercept = targetLoc.clone().add(0, 1.1, 0).add(targetVel.multiply(6.0));
             if (horizDist > 7.0) {
-                intercept.add(0, 2.4, 0); // держим преимущество по высоте при сближении
+                intercept.add(0, 2.4, 0);
             }
 
             Vector desiredDir = intercept.toVector().subtract(botLoc.toVector());
             if (desiredDir.lengthSquared() < 0.001) desiredDir = botLoc.getDirection();
             desiredDir.normalize();
 
-            // Проверка препятствий по курсу полёта, чтобы бот не врезался в блоки
             RayTraceResult obstacle = world.rayTraceBlocks(
                     botLoc.clone().add(0, 0.8, 0),
                     desiredDir,
@@ -3356,7 +3473,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     true
             );
             if (obstacle != null && obstacle.getHitBlock() != null) {
-                // Плавный отворот вверх и вправо от стены
                 Vector right = new Vector(-desiredDir.getZ(), 0, desiredDir.getX());
                 desiredDir = desiredDir.multiply(0.35).add(new Vector(0, 0.85, 0)).add(right.multiply(0.45)).normalize();
             }
@@ -3366,7 +3482,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Location lookLoc = botLoc.clone().setDirection(desiredDir);
             bot.setRotation(lookLoc.getYaw(), lookLoc.getPitch());
 
-            // Атака копьём при сближении на пролёте
             if (botLoc.distanceSquared(targetLoc) <= 3.6 * 3.6 && (now - data.lastSpecialStrikeMs >= SPEAR_STRIKE_COOLDOWN_MS)) {
                 data.lastSpecialStrikeMs = now;
                 bot.swingMainHand();
@@ -3374,17 +3489,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 double spearDmg = calculateWeaponDamage(data.getSpearItem(), 7.5) + speedBonus;
                 target.damage(spearDmg, bot);
                 world.playSound(targetLoc, Sound.ITEM_TRIDENT_HIT, 0.9f, 1.1f);
-                // После пролёта — набор высоты для нового захода
                 bot.setVelocity(desiredDir.setY(0).normalize().multiply(0.55).add(new Vector(0, 0.65, 0)));
             }
         }
     }
 
-    /**
-     * Пункт 3 ТЗ: Null ME (Mace Elytra) — классический элитра-мейсер.
-     * Набирает высоту на элитрах + заряде ветра, летит к цели, перед столкновением снимает элитры
-     * и бьёт мейсом в реальном падении без телепортации.
-     */
     private final class MaceElytraController {
         void stepMaceElytraCombat(Zombie bot, LivingEntity target, NullBot data, long now) {
             World world = bot.getWorld();
@@ -3393,7 +3502,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             double horizDist = Math.hypot(targetLoc.getX() - botLoc.getX(), targetLoc.getZ() - botLoc.getZ());
             double heightAboveTarget = botLoc.getY() - targetLoc.getY();
 
-            // Фаза 3: элитры уже сняты над целью — реальное падение и удар мейсом
             if (data.diveMaceCommitted && !bot.isOnGround()) {
                 bot.setGliding(false);
                 if (bot.getEquipment() != null) {
@@ -3422,7 +3530,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 ensureChestplateEquipped(bot, data);
             }
 
-            // Фаза 1: надеваем элитры и подкидываем себя зарядом ветра для набора высоты
             if (bot.isOnGround() || (heightAboveTarget < 4.5 && !data.diveMaceCommitted)) {
                 ensureElytraEquipped(bot, data);
                 if (data.windCharges > 0 && (now - data.lastWindChargeMs >= WIND_CHARGE_COOLDOWN_MS)) {
@@ -3443,7 +3550,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     bot.setVelocity(new Vector(bot.getVelocity().getX(), 0.75, bot.getVelocity().getZ()));
                     return;
                 }
-                // Если заряды ветра на перезарядке — сражаемся мечом на земле
                 if (bot.getEquipment() != null && !data.holdingTemporaryItem) {
                     bot.getEquipment().setItemInMainHand(data.getSwordItem().clone());
                 }
@@ -3457,7 +3563,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
-            // Фаза 2: полёт на элитрах к точке над целью
             ensureElytraEquipped(bot, data);
             bot.setGliding(true);
             data.windLeapProtectedUntilMs = now + 3_000L;
@@ -3483,7 +3588,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Location look = botLoc.clone().setDirection(dir);
             bot.setRotation(look.getYaw(), look.getPitch());
 
-            // Непосредственно над целью — снимаем элитры, переключаемся на мейс и уходим в пике
             if (horizDist <= 3.6 && heightAboveTarget >= 2.2) {
                 bot.setGliding(false);
                 ensureChestplateEquipped(bot, data);
@@ -3511,22 +3615,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         data.wearingElytra = false;
     }
 
-    /**
-     * Пункт 4 ТЗ: Честная логика паутины в реальном бою.
-     * Не срабатывает сразу при обнаружении, имеет задержку реакции,
-     * учитывает дистанцию, состояние цели и даёт игроку окно на перл.
-     */
     private final class CobwebTacticsEngine {
         boolean tryFairCombatCobweb(Zombie bot, LivingEntity target, NullBot data, long now) {
             if (data.cobwebs <= 0 || target == null || !target.isValid() || target.isDead()) return false;
             if (data.state != BotBehaviorState.COMBAT) return false;
 
-            // 1. Задержка реакции после обнаружения цели (игрок успевает среагировать/кинуть перл)
             if (now - data.targetAcquiredAtMs < data.reactionDelayMs) {
                 return false;
             }
 
-            // 2. Кулдаун самого бота и глобальный иммунитет цели от повторной паутины
             if (now - data.lastCobwebMs < COBWEB_BOT_COOLDOWN_MS) {
                 return false;
             }
@@ -3535,13 +3632,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return false;
             }
 
-            // 3. Проверка расстояния и осмысленности применения
             double dist = bot.getLocation().distance(target.getLocation());
             if (dist < 2.4 || dist > 5.8) {
                 return false;
             }
 
-            // Не ставим паутину, если цель уже замедлена в паутине или стоит неподвижно
             Block feetBlock = target.getLocation().getBlock();
             Block headBlock = target.getEyeLocation().getBlock();
             if (feetBlock.getType() == Material.COBWEB || headBlock.getType() == Material.COBWEB) {
@@ -3552,7 +3647,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return false;
             }
 
-            // Небольшая вариативность, чтобы поведение не было роботизированным
             if (ThreadLocalRandom.current().nextInt(100) >= 28) {
                 data.lastCobwebMs = now - (COBWEB_BOT_COOLDOWN_MS - 1_200L);
                 return false;
@@ -3582,13 +3676,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    /**
-     * Пункт 5 ТЗ: Постоянный строй с разделением по боевым группам.
-     * Впереди — лидер.
-     * Далее — 3 отдельные боевые группы (Null Macers, Null ME, Null SE) по 4 бота в подгруппе.
-     * Позади всех боевых групп — обычные солдаты (SOLDIER).
-     * Масштабирование: 100 -> 3 ряда по 8; 50 -> 3 ряда по 4; меньше -> по 1; все боты получают место.
-     */
     private final class FormationLayoutEngine {
         Map<UUID, Location> computeFormationSlots(Location leaderLoc, List<NullBot> squad, Integer explicitRows) {
             Map<UUID, Location> slots = new HashMap<>();
@@ -3618,16 +3705,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (explicitRows != null && explicitRows >= 1) {
                 baseCols = Math.max(1, (int) Math.ceil((double) totalCount / explicitRows));
             } else if (totalCount >= 80) {
-                baseCols = 8; // 100 ботов -> 3 ряда по 8 на секцию (всего 12+ рядов, ни один бот не теряется)
+                baseCols = 8;
             } else if (totalCount >= 35) {
-                baseCols = 4; // 50 ботов -> 3 ряда по 4
+                baseCols = 4;
             } else {
                 baseCols = Math.min(COMBAT_GROUP_UNIT_SIZE, Math.max(1, totalCount));
             }
 
             double currentBackOffset = formationBackDistance;
 
-            // 1. Три отдельные боевые группы (каждая делится на подгруппы по 4 бота)
             List<List<NullBot>> combatGroups = List.of(macers, meBots, seBots);
             for (List<NullBot> group : combatGroups) {
                 if (group.isEmpty()) continue;
@@ -3649,7 +3735,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 currentBackOffset += groupRows * formationRowSpacing + 1.2;
             }
 
-            // 2. Обычные солдаты позади всех боевых групп
             if (!soldiers.isEmpty()) {
                 int soldierCols;
                 if (totalCount >= 80) soldierCols = 8;
@@ -3919,12 +4004,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case COAL -> 3.0;
                 case TNT, FLINT_AND_STEEL -> 6.0;
                 case EXPERIENCE_BOTTLE -> 4.5;
+                case TOTEM_OF_UNDYING -> 10.0;
                 default -> 2.5;
             };
             double mult = switch (prof) {
                 case BUILDERS -> (mat == Material.COBBLESTONE || mat == Material.OAK_PLANKS || mat == Material.OAK_LOG || mat == Material.END_STONE) ? 1.8 : 0.85;
                 case GATHERERS -> (mat == Material.BREAD || mat == Material.COAL || mat == Material.RAW_IRON) ? 1.7 : 1.0;
-                case FIGHTERS -> (mat == Material.ARROW || mat == Material.BOW || mat == Material.GOLDEN_APPLE || mat == Material.WIND_CHARGE || mat == Material.ENDER_PEARL) ? 1.85 : 0.8;
+                case FIGHTERS -> (mat == Material.ARROW || mat == Material.BOW || mat == Material.GOLDEN_APPLE || mat == Material.WIND_CHARGE || mat == Material.ENDER_PEARL || mat == Material.TOTEM_OF_UNDYING) ? 1.85 : 0.8;
                 case RAIDERS -> (mat == Material.TNT || mat == Material.FLINT_AND_STEEL || mat == Material.COBBLESTONE) ? 1.75 : 0.9;
             };
             int current = bot.getItemCount(mat);
@@ -4095,12 +4181,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             return true;
         }
-
-        double scoreCombatPosition(Location candidate, LivingEntity target, double hpRatio) {
-            double dist = candidate.distance(target.getLocation());
-            double idealRange = hpRatio < 0.35 ? 6.0 : 2.3;
-            return -Math.abs(dist - idealRange) * 1.5;
-        }
     }
 
     private final class CombatMovementPlanner {
@@ -4111,7 +4191,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Location botLoc = bot.getLocation();
             Location targetLoc = target.getLocation();
 
-            // Честная паутина вместо мгновенного закидывания
             cobwebTacticsEngine.tryFairCombatCobweb(bot, target, data, now);
 
             boolean maceDanger = (now - data.lastMaceThreatMs < 3_500L)
@@ -4149,7 +4228,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             World world = bot.getWorld();
             Location origin = bot.getLocation();
-            double hpRatio = bot.getHealth() / Math.max(1.0, resolveMaxHealth(bot));
 
             if (target != null && target.getWorld().equals(world) && origin.distanceSquared(target.getLocation()) > 10.0 * 10.0) {
                 Vector dir = target.getLocation().toVector().subtract(origin.toVector()).setY(0).normalize();
@@ -4210,7 +4288,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
             }
 
-            // Специализированная логика боя по типу нулла
             switch (data.role) {
                 case MACERS -> {
                     cobwebTacticsEngine.tryFairCombatCobweb(bot, target, data, now);
@@ -4226,7 +4303,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return;
                 }
                 case SOLDIER -> {
-                    // Стандартный пехотинец NULL
                 }
             }
 
@@ -4353,6 +4429,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 case COBWEB -> 509; case EXPERIENCE_BOTTLE -> 510; case END_STONE -> 511; case ENDER_PEARL -> 512;
                 case TNT -> 513; case FLINT_AND_STEEL -> 514; case WHEAT_SEEDS -> 515; case ROTTEN_FLESH -> 516;
                 case BONE -> 517; case ARROW -> 518; case BOW -> 519; case WIND_CHARGE -> 520; case MACE -> 521;
+                case TOTEM_OF_UNDYING -> 522;
                 default -> 501;
             };
         }
@@ -4393,29 +4470,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return String.format(Locale.ROOT, "%d%03d%02d", dict.codeOf("CROWD_VOLLEY"), dict.codeForMaterial(Material.ARROW), Math.min(99, Math.max(1, shootersCount)));
         }
 
-        DigitalPacket encodeClarification(String botName, String reason) {
-            String cipher = String.valueOf(dict.codeOf("CLARIFY")) + (Math.abs(reason.hashCode()) % 900 + 100);
-            return new DigitalPacket(cipher, MessageIntent.CLARIFY_NEEDED, botName, "LEADER",
-                    null, null, null, 0, reason, 4, "уточняет приказ: " + reason);
-        }
-
         DigitalPacket encodeSocialBanter(NullBot speaker, String text) {
             String cipher = String.valueOf(dict.codeOf("BANTER")) + (Math.abs((speaker.personaName + text).hashCode()) % 9000 + 1000);
             return new DigitalPacket(cipher, MessageIntent.SOCIAL_BANTER, speaker.personaName, "SQUAD",
                     speaker.getEffectiveProfession(), null, null, 0, text, 1, text);
-        }
-
-        static String formatMaterialName(Material mat) {
-            if (mat == null) return "ресурсы";
-            return switch (mat) {
-                case COBBLESTONE -> "булыжник"; case OAK_PLANKS -> "доски"; case OAK_LOG -> "бревна";
-                case RAW_IRON -> "сырое железо"; case IRON_INGOT -> "железо"; case COAL -> "уголь";
-                case BREAD -> "хлеб"; case GOLDEN_APPLE -> "золотые яблоки"; case COBWEB -> "паутина";
-                case EXPERIENCE_BOTTLE -> "пузырьки опыта"; case END_STONE -> "эндерняк"; case ENDER_PEARL -> "эндер-перлы";
-                case ARROW -> "стрелы"; case BOW -> "лук"; case TNT -> "TNT"; case FLINT_AND_STEEL -> "огниво";
-                case WIND_CHARGE -> "заряды ветра"; case MACE -> "булава";
-                default -> mat.name().toLowerCase(Locale.ROOT);
-            };
         }
     }
 
@@ -4871,7 +4929,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return List.of("add", "safe", "clear").stream().filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("group")) {
-                return List.of("user").stream().filter(s -> s.startsWith(prefix)).toList();
+                return List.of("user", "inv").stream().filter(s -> s.startsWith(prefix)).toList();
             }
             if (sub.equals("deletegroup")) {
                 return definedGroups.stream().filter(g -> g.startsWith(prefix)).sorted().toList();
@@ -4919,6 +4977,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     && (second.equals("add") || second.equals("safe") || second.equals("save") || second.equals("clear"))) {
                 return definedGroups.stream().filter(g -> g.startsWith(prefix)).sorted().toList();
             }
+            if (sub.equals("group") && second.equals("inv")) {
+                return List.of("off", "on").stream().filter(m -> m.startsWith(prefix)).toList();
+            }
             if (sub.equals("group") && second.equals("user")) {
                 Set<String> candidates = new LinkedHashSet<>(nullMembers);
                 Bukkit.getOnlinePlayers().forEach(p -> candidates.add(p.getName()));
@@ -4942,7 +5003,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return List.of("add", "safe", "clear").stream().filter(s -> s.startsWith(prefix)).toList();
                 }
             }
-            if (sub.equals("group") && second.equals("user")) {
+            if (sub.equals("group") && (second.equals("user") || second.equals("inv"))) {
                 return definedGroups.stream().filter(g -> g.startsWith(prefix)).sorted().toList();
             }
         }
