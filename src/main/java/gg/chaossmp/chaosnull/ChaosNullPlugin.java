@@ -72,7 +72,6 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -160,7 +159,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private final MiniMessage mm = MiniMessage.miniMessage();
     private final Set<String> nullMembers = new HashSet<>();
-    private final Set<String> definedGroups = new LinkedHashSet<>();
+    private final Set<String> definedGroups = new HashSet<>();
     private final Map<String, ItemStack> groupShulkers = new LinkedHashMap<>();
     private final Map<String, Boolean> groupInvisibility = new LinkedHashMap<>();
     private final Map<String, String> userGroups = new HashMap<>();
@@ -2711,12 +2710,45 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         bot.setRotation(owner.getLocation().getYaw(), 0.0f);
     }
 
+    private boolean isLeaderLookingAtBot(Player owner, Zombie bot) {
+        if (owner == null || !owner.isOnline() || bot == null || !bot.isValid()) return false;
+        if (!owner.getWorld().equals(bot.getWorld())) return false;
+
+        Location eye = owner.getEyeLocation();
+        Vector toBot = bot.getLocation().add(0.0, 1.0, 0.0).toVector().subtract(eye.toVector());
+        double distSq = toBot.lengthSquared();
+        if (distSq < 0.04 || distSq > 36.0 * 36.0) return false;
+
+        Vector lookDir = eye.getDirection().normalize();
+        Vector targetDir = toBot.normalize();
+        double dot = lookDir.dot(targetDir);
+        return dot >= 0.78;
+    }
+
+    private void holdPositionAndWatchOwner(Zombie bot, Player owner, NullBot data) {
+        bot.setAI(false);
+        bot.setVelocity(new Vector(0, 0, 0));
+        Vector toOwner = owner.getEyeLocation().toVector().subtract(bot.getLocation().add(0.0, 1.3, 0.0).toVector());
+        if (toOwner.lengthSquared() > 0.001) {
+            Location lookAt = bot.getLocation().clone().setDirection(toOwner);
+            bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
+        } else {
+            lookDirectlyAtOwner(bot, owner);
+        }
+        data.state = BotBehaviorState.WATCH_STOP;
+    }
+
     private void followOwnerInNeatRows(Zombie bot, Player owner, NullBot data, long now) {
         Location leaderLoc = owner.getLocation();
         if (!bot.getWorld().equals(leaderLoc.getWorld())) {
             bot.teleport(leaderLoc);
             lookDirectlyAtOwner(bot, owner);
             data.state = BotBehaviorState.FOLLOW;
+            return;
+        }
+
+        if (isLeaderLookingAtBot(owner, bot)) {
+            holdPositionAndWatchOwner(bot, owner, data);
             return;
         }
 
@@ -3878,6 +3910,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             if (data.freeMode) {
+                if (isLeaderLookingAtBot(owner, bot)) {
+                    holdPositionAndWatchOwner(bot, owner, data);
+                    return;
+                }
                 data.state = BotBehaviorState.FREE;
                 stepCivilizationAutonomous(bot, owner, data, now);
             } else {
