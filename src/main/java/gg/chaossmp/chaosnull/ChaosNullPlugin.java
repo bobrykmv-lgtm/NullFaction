@@ -1,6 +1,5 @@
 package gg.chaossmp.chaosnull;
 
-import java.util.LinkedHashSet;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -73,6 +72,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -124,7 +124,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long REQUEST_COOLDOWN_MS = 5_500L;
     private static final long VOLLEY_NORMAL_COOLDOWN_MS = 26_000L;
     private static final long VOLLEY_HARDCORE_COOLDOWN_MS = 11_000L;
-    private static final long BOW_CHARGE_DURATION_MS = 900L;
+    private static final long BOW_CHARGE_DURATION_MS = 650L;
 
     private static final List<Material> TRADEABLE_POOL = List.of(
             Material.COBBLESTONE,
@@ -2708,34 +2708,36 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     }
 
     private void lookDirectlyAtOwner(Zombie bot, Player owner) {
-        bot.setRotation(owner.getLocation().getYaw(), 0.0f);
+        Vector toOwner = owner.getEyeLocation().toVector().subtract(bot.getLocation().add(0.0, 1.3, 0.0).toVector());
+        if (toOwner.lengthSquared() > 0.001) {
+            Location lookAt = bot.getLocation().clone().setDirection(toOwner);
+            bot.setRotation(lookAt.getYaw(), 0.0f);
+        } else {
+            bot.setRotation(owner.getLocation().getYaw(), 0.0f);
+        }
     }
 
-    private boolean isLeaderLookingAtBot(Player owner, Zombie bot) {
+    private boolean isLeaderWatchingSquad(Player owner, Zombie bot) {
         if (owner == null || !owner.isOnline() || bot == null || !bot.isValid()) return false;
         if (!owner.getWorld().equals(bot.getWorld())) return false;
 
         Location eye = owner.getEyeLocation();
         Vector toBot = bot.getLocation().add(0.0, 1.0, 0.0).toVector().subtract(eye.toVector());
         double distSq = toBot.lengthSquared();
-        if (distSq < 0.04 || distSq > 36.0 * 36.0) return false;
+        if (distSq < 0.04 || distSq > 40.0 * 40.0) return false;
 
-        Vector lookDir = eye.getDirection().normalize();
-        Vector targetDir = toBot.normalize();
-        double dot = lookDir.dot(targetDir);
-        return dot >= 0.78;
+        Vector lookDir = eye.getDirection().setY(0);
+        Vector horizToBot = toBot.clone().setY(0);
+        if (lookDir.lengthSquared() < 0.0001 || horizToBot.lengthSquared() < 0.0001) return false;
+
+        double dot = lookDir.normalize().dot(horizToBot.normalize());
+        return dot >= 0.45;
     }
 
     private void holdPositionAndWatchOwner(Zombie bot, Player owner, NullBot data) {
         bot.setAI(false);
         bot.setVelocity(new Vector(0, 0, 0));
-        Vector toOwner = owner.getEyeLocation().toVector().subtract(bot.getLocation().add(0.0, 1.3, 0.0).toVector());
-        if (toOwner.lengthSquared() > 0.001) {
-            Location lookAt = bot.getLocation().clone().setDirection(toOwner);
-            bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
-        } else {
-            lookDirectlyAtOwner(bot, owner);
-        }
+        lookDirectlyAtOwner(bot, owner);
         data.state = BotBehaviorState.WATCH_STOP;
     }
 
@@ -2748,7 +2750,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return;
         }
 
-        if (isLeaderLookingAtBot(owner, bot)) {
+        if (isLeaderWatchingSquad(owner, bot)) {
             holdPositionAndWatchOwner(bot, owner, data);
             return;
         }
@@ -2775,11 +2777,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (distSq > 900.0) {
             bot.teleport(squarePos);
             lookDirectlyAtOwner(bot, owner);
-        } else if (distSq > 0.12) {
+        } else if (distSq > 0.16) {
             Vector step = squarePos.toVector().subtract(bot.getLocation().toVector());
             double len = step.length();
             if (len > 0.001) {
-                double moveStep = Math.min(len, 0.65);
+                double moveStep = Math.min(len, 0.55);
                 Location next = bot.getLocation().add(step.multiply(moveStep / len));
                 next.setYaw(leaderLoc.getYaw());
                 next.setPitch(0.0f);
@@ -2787,11 +2789,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             lookDirectlyAtOwner(bot, owner);
         } else {
-            if (distSq > 0.0025) {
-                squarePos.setYaw(leaderLoc.getYaw());
-                squarePos.setPitch(0.0f);
-                bot.teleport(squarePos);
-            }
             bot.setVelocity(new Vector(0, 0, 0));
             lookDirectlyAtOwner(bot, owner);
         }
@@ -3891,15 +3888,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
 
-            if (!hardcoreMode.isActive() && data.arrows > 0 && (now - data.lastBowShotMs >= BOW_NORMAL_COOLDOWN_MS)) {
-                LivingEntity casualTarget = fighterAI.findHostileTarget(bot, data);
-                if (casualTarget != null && bot.getLocation().distanceSquared(casualTarget.getLocation()) <= 24.0 * 24.0
-                        && ThreadLocalRandom.current().nextInt(100) < 12) {
-                    beginBowCharge(bot, data, casualTarget, false, now);
-                    return;
-                }
-            }
-
             if (owner == null || !owner.isOnline() || owner.isDead()) {
                 if (data.freeMode || hardcoreMode.isActive()) {
                     stepCivilizationAutonomous(bot, null, data, now);
@@ -3911,7 +3899,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             if (data.freeMode) {
-                if (isLeaderLookingAtBot(owner, bot)) {
+                if (isLeaderWatchingSquad(owner, bot)) {
                     holdPositionAndWatchOwner(bot, owner, data);
                     return;
                 }
@@ -3940,21 +3928,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 Entity e = Bukkit.getEntity(b.botId);
                 if (!(e instanceof Zombie z) || !z.isValid() || z.isDead()) continue;
                 LivingEntity t = resolveValidTarget(z, b);
-                if (t == null && (b.freeMode || isHardcore)) {
+                if (t == null && isHardcore) {
                     t = fighterAI.findHostileTarget(z, b);
                 }
-                if (t != null && z.getLocation().distanceSquared(t.getLocation()) <= 26.0 * 26.0) {
+                if (t != null && canBotAttackEntity(t, b.ownerId)
+                        && z.hasLineOfSight(t)
+                        && z.getLocation().distanceSquared(t.getLocation()) <= 24.0 * 24.0) {
                     shooters.add(new ArcherUnit(z, b));
                     if (commonTarget == null) commonTarget = t;
                 }
             }
-            int triggerChance = isHardcore ? 35 : 14;
-            if (shooters.size() < 2 || commonTarget == null || ThreadLocalRandom.current().nextInt(100) >= triggerChance) return;
+            if (shooters.size() < 2 || commonTarget == null || ThreadLocalRandom.current().nextInt(100) >= 25) return;
 
             lastCrowdVolleyMs = now;
             NullBot leaderBot = shooters.get(0).data();
             String cipher = digitalEncoder.encodeCrowdVolley(leaderBot, shooters.size());
-            sendLeaderFeed(leaderBot, "[" + cipher + "] СТРЕЛЯЕМ ТОЛПОЙ! Заряжаем луки!", now);
+            sendLeaderFeed(leaderBot, "[" + cipher + "] СТРЕЛЯЕМ ТОЛПОЙ по " + commonTarget.getName() + "!", now);
 
             for (ArcherUnit unit : shooters) {
                 beginBowCharge(unit.bot(), unit.data(), commonTarget, true, now);
@@ -3962,40 +3951,41 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         void beginBowCharge(Zombie bot, NullBot data, LivingEntity target, boolean crowdVolley, long now) {
-            if (data.arrows <= 0 || target == null || !target.isValid() || target.isDead()) return;
+            if (data.arrows <= 0 || target == null || !canBotAttackEntity(target, data.ownerId)) return;
             data.chargingBow = true;
             data.bowChargeStartMs = now;
             data.bowTargetId = target.getUniqueId();
             data.crowdVolleyActive = crowdVolley;
-            holdItemForAction(bot, data, new ItemStack(Material.BOW, 1), BOW_CHARGE_DURATION_MS + 700L, now);
-            Location lookUp = bot.getLocation().clone();
+            holdItemForAction(bot, data, new ItemStack(Material.BOW, 1), BOW_CHARGE_DURATION_MS + 600L, now);
             Vector dir = target.getEyeLocation().toVector().subtract(bot.getEyeLocation().toVector());
             if (dir.lengthSquared() > 0.001) {
-                Location horiz = lookUp.setDirection(dir);
-                bot.setRotation(horiz.getYaw(), -55.0f);
-            } else {
-                bot.setRotation(bot.getLocation().getYaw(), -55.0f);
+                Location lookAt = bot.getLocation().clone().setDirection(dir);
+                bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
             }
             bot.swingMainHand();
-            bot.getWorld().playSound(bot.getLocation(), Sound.ENTITY_ARROW_SHOOT, 0.7f, 0.8f);
         }
 
         boolean stepBowChargeAndShoot(Zombie bot, NullBot data, long now) {
             Entity rawTarget = data.bowTargetId != null ? Bukkit.getEntity(data.bowTargetId) : null;
-            if (!(rawTarget instanceof LivingEntity target) || !canBotAttackEntity(target, data.ownerId)
-                    || !target.getWorld().equals(bot.getWorld()) || data.arrows <= 0) {
+            if (!(rawTarget instanceof LivingEntity target)
+                    || !canBotAttackEntity(target, data.ownerId)
+                    || !target.getWorld().equals(bot.getWorld())
+                    || !bot.hasLineOfSight(target)
+                    || data.arrows <= 0) {
                 data.chargingBow = false;
                 data.crowdVolleyActive = false;
                 releaseHeldActionItem(bot, data);
                 return false;
             }
 
+            Vector dir = target.getEyeLocation().toVector().subtract(bot.getEyeLocation().toVector());
+            if (dir.lengthSquared() > 0.001) {
+                Location lookAt = bot.getLocation().clone().setDirection(dir);
+                bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
+            }
+
             long elapsed = now - data.bowChargeStartMs;
             if (elapsed < BOW_CHARGE_DURATION_MS) {
-                Vector dir = target.getEyeLocation().toVector().subtract(bot.getEyeLocation().toVector());
-                float yaw = dir.lengthSquared() > 0.001 ? bot.getLocation().clone().setDirection(dir).getYaw() : bot.getLocation().getYaw();
-                bot.setRotation(yaw, -55.0f);
-                bot.getWorld().spawnParticle(Particle.CRIT, bot.getLocation().add(0, 1.5, 0), 2, 0.1, 0.1, 0.1, 0.01);
                 return true;
             }
 
@@ -4005,10 +3995,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.crowdVolleyActive = false;
 
             Location eye = bot.getEyeLocation();
-            Vector aim = target.getEyeLocation().add(0, 0.15, 0).toVector().subtract(eye.toVector());
+            Vector aim = target.getEyeLocation().toVector().subtract(eye.toVector());
+            if (aim.lengthSquared() < 0.0001) {
+                releaseHeldActionItem(bot, data);
+                return false;
+            }
             double horizDist = Math.hypot(aim.getX(), aim.getZ());
-            double arcBoost = horizDist * 0.035;
-            Vector vel = aim.normalize().add(new Vector(0, arcBoost, 0)).normalize().multiply(2.45);
+            Vector vel = aim.normalize().add(new Vector(0, horizDist * 0.015, 0)).normalize().multiply(2.4);
             Location lookAt = bot.getLocation().clone().setDirection(vel);
             bot.setRotation(lookAt.getYaw(), lookAt.getPitch());
 
@@ -4017,7 +4010,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             arrow.setDamage(hardcoreMode.isActive() ? 4.5 : 2.5);
             arrow.setPickupStatus(Arrow.PickupStatus.DISALLOWED);
             bot.swingMainHand();
-            bot.getWorld().playSound(eye, Sound.ENTITY_ARROW_SHOOT, 1.0f, 1.05f);
+            bot.getWorld().playSound(eye, Sound.ENTITY_ARROW_SHOOT, 0.9f, 1.05f);
             releaseHeldActionItem(bot, data);
             return false;
         }
