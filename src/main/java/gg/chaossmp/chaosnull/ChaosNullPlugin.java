@@ -5374,7 +5374,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return true;
                 }
             }
-            if (distSq <= MELEE_HIT_RANGE_SQ && canSeeTarget) {
+            if (distSq <= 9.0 && canSeeTarget) {
                 equipSwordIfNeeded(bot, data);
                 if (now - data.lastAttackMs >= 550L) {
                     performMeleeStrike(bot, target, data, calculateWeaponDamage(data.getSwordItem(), 7.0), now);
@@ -5469,7 +5469,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return true;
                 }
             }
-            if (distSq <= MELEE_HIT_RANGE_SQ && canSeeTarget) {
+            if (distSq <= 9.0 && canSeeTarget) {
                 if (bot.getEquipment() != null && !data.eatingApple && !data.holdingTemporaryItem) {
                     bot.getEquipment().setItemInMainHand(data.getSwordItem().clone());
                 }
@@ -5950,7 +5950,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     case SE -> spearElytraController.stepSpearElytraCombat(bot, target, data, distSq, canSeeTarget, now);
                     case ME -> maceElytraController.stepMaceElytraCombat(bot, target, data, distSq, canSeeTarget, now);
                     case SOLDIER -> {
-                        if (distSq <= MELEE_HIT_RANGE_SQ && canSeeTarget) {
+                        if (distSq <= 9.0 && canSeeTarget) {
                             if (now - data.lastAttackMs >= 550L) {
                                 performMeleeStrike(bot, target, data, calculateWeaponDamage(savedBotSword, 6.0), now);
                             }
