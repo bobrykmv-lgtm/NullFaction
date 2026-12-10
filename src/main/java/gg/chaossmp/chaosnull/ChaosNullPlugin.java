@@ -413,10 +413,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        getConfig().set("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
-        getConfig().set("bot-config.max-total-bots", ABSOLUTE_MAX_BOTS);
-        maxBotsPerSpawn = ABSOLUTE_MAX_BOTS;
-        maxTotalBots = ABSOLUTE_MAX_BOTS;
+        int configuredMax = getConfig().getInt("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
+        maxBotsPerSpawn = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredMax));
+        int configuredTotalMax = getConfig().getInt("bot-config.max-total-bots", DEFAULT_MAX_TOTAL_BOTS);
+        maxTotalBots = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredTotalMax));
         goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 32));
         cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 24));
         xpBottlesPerBot = Math.max(0, getConfig().getInt("bot-config.xp-bottles-per-bot", 64));
@@ -653,6 +653,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private String normalizeGroupName(String raw) {
         if (raw == null) return "";
         return raw.trim().toLowerCase(Locale.ROOT).replace('.', '_');
+    }
+
+    private Player findOnlinePlayerIgnoreCase(String name) {
+        if (name == null || name.isBlank()) return null;
+        Player exact = findOnlinePlayerIgnoreCase(name);
+        if (exact != null && exact.isOnline()) return exact;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.getName().equalsIgnoreCase(name)) return p;
+        }
+        return null;
     }
 
     private boolean isNullMember(Player player) {
@@ -973,7 +983,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private void holdItemForAction(Zombie bot, NullBot data, ItemStack itemToHold, long durationMs, long now) {
         if (bot.getEquipment() == null || itemToHold == null || itemToHold.getType().isAir()) return;
-        if (data.eatingApple || data.chargingBow) return;
         if (!data.holdingTemporaryItem) {
             data.savedBeforeActionItem = cloneOrNull(bot.getEquipment().getItemInMainHand());
             data.holdingTemporaryItem = true;
@@ -1017,11 +1026,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         data.holdingTemporaryItem = false;
         data.holdRevertAtMs = 0L;
         if (bot.getEquipment() != null && !data.eatingApple && !data.chargingBow) {
-            if (data.savedBeforeActionItem != null && !data.savedBeforeActionItem.getType().isAir()) {
-                bot.getEquipment().setItemInMainHand(data.savedBeforeActionItem.clone());
-            } else {
-                bot.getEquipment().setItemInMainHand(cloneOrNull(data.getPrimaryWeapon()));
-            }
+            ItemStack restore = (data.savedBeforeActionItem != null && !data.savedBeforeActionItem.getType().isAir())
+                    ? data.savedBeforeActionItem.clone()
+                    : cloneOrNull(data.role == NullRole.SOLDIER ? savedBotSword : data.getPrimaryWeapon());
+            bot.getEquipment().setItemInMainHand(restore);
         }
         data.savedBeforeActionItem = null;
     }
@@ -1315,26 +1323,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
-    private Player findOnlinePlayerIgnoreCase(String name) {
-        if (name == null || name.isBlank()) return null;
-        Player exact = Bukkit.getPlayerExact(name);
-        if (exact != null) return exact;
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.getName().equalsIgnoreCase(name)) return p;
-        }
-        return null;
-    }
-
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerChat(AsyncPlayerChatEvent event) {
+        if (activeBots.isEmpty()) return;
         Player speaker = event.getPlayer();
+        if (!isStrictLeaderPlayer(speaker)) return;
         String message = event.getMessage();
         if (message == null || message.isBlank()) return;
-        Bukkit.getScheduler().runTask(this, () -> {
-            if (activeBots.isEmpty()) return;
-            if (!isStrictLeaderPlayer(speaker)) return;
-            leaderCommandProcessor.processLeaderChat(speaker, message);
-        });
+        Bukkit.getScheduler().runTask(this, () -> leaderCommandProcessor.processLeaderChat(speaker, message));
     }
 
     private Integer extractRequestedRows(String clause) {
@@ -1902,7 +1898,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     sendBotDirect(leader, "<red>Укажите целое число ботов от <white>0 <red>до <white>10000<red>.");
                     return true;
                 }
-                int effectiveMax = ABSOLUTE_MAX_BOTS;
+                int effectiveMax = Math.min(maxBotsPerSpawn, ABSOLUTE_MAX_BOTS);
                 if (count < MIN_BOTS || count > effectiveMax) {
                     sendBotDirect(leader, "<red>Количество должно быть от <white>" + MIN_BOTS + " <red>до <white>" + effectiveMax);
                     return true;
@@ -2308,7 +2304,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (slotOrAction.equals("add") && args.length >= 4) {
             try {
                 int count = Integer.parseInt(args[3]);
-                int effectiveMax = ABSOLUTE_MAX_BOTS;
+                int effectiveMax = Math.min(maxBotsPerSpawn, ABSOLUTE_MAX_BOTS);
                 if (count < 1 || count > effectiveMax) {
                     sendBotDirect(leader, "<red>Количество должно быть от <white>1 <red>до <white>" + effectiveMax);
                     return true;
@@ -2597,7 +2593,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int existingCount = getActiveUnstoppedBotsByOwner(leader.getUniqueId()).size();
         int spawnedCount = 0;
 
-        int effectiveTotalCap = ABSOLUTE_MAX_BOTS;
+        int effectiveTotalCap = Math.min(ABSOLUTE_MAX_BOTS, Math.max(1, maxTotalBots));
         int freeSlots = Math.max(0, effectiveTotalCap - activeBots.size());
         if (count > freeSlots) {
             sendBotDirect(leader, "<yellow>Общий лимит ботов: <white>" + effectiveTotalCap
@@ -2735,6 +2731,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private Zombie spawnBotBody(World world, Location loc, UUID ownerId, NullRole role) {
         try {
+            if (!loc.getChunk().isLoaded()) {
+                loc.getChunk().load();
+            }
             return world.spawn(loc, Zombie.class, bot -> setupBotEntity(bot, ownerId, role));
         } catch (Throwable t) {
             getLogger().warning("Не удалось заспавнить тело бота: " + t.getMessage());
@@ -3088,14 +3087,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.eatingApple = true;
             data.appleEatStartMs = now;
             data.lastAppleEffectMs = 0L;
-            if (data.holdingTemporaryItem && data.savedBeforeActionItem != null) {
-                data.previousMainHand = cloneOrNull(data.savedBeforeActionItem);
-                data.holdingTemporaryItem = false;
-                data.savedBeforeActionItem = null;
-                data.holdRevertAtMs = 0L;
-            } else {
-                data.previousMainHand = cloneOrNull(bot.getEquipment() != null ? bot.getEquipment().getItemInMainHand() : null);
-            }
+            data.previousMainHand = cloneOrNull(bot.getEquipment() != null ? bot.getEquipment().getItemInMainHand() : null);
         }
         if (bot.getEquipment() != null) {
             bot.getEquipment().setItemInMainHand(new ItemStack(Material.GOLDEN_APPLE, 1));
@@ -3143,10 +3135,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private void restoreSwordToHand(Zombie bot, NullBot data) {
         if (bot.getEquipment() == null) return;
-        if (data.previousMainHand != null && !data.previousMainHand.getType().isAir()) {
+        ItemStack fallback = cloneOrNull(data.role == NullRole.SOLDIER ? savedBotSword : data.getPrimaryWeapon());
+        if (data.previousMainHand != null && !data.previousMainHand.getType().isAir()
+                && data.previousMainHand.getType() != Material.GOLDEN_APPLE
+                && data.previousMainHand.getType() != Material.BOW) {
             bot.getEquipment().setItemInMainHand(data.previousMainHand.clone());
         } else {
-            bot.getEquipment().setItemInMainHand(cloneOrNull(data.getPrimaryWeapon()));
+            bot.getEquipment().setItemInMainHand(fallback);
         }
         data.previousMainHand = null;
         data.holdingTemporaryItem = false;
@@ -3165,12 +3160,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private void placeEndStoneUnderBotToStepUp(Zombie bot, NullBot data, long now) {
         if (data.endStones <= 0) return;
         Block currentBlock = bot.getLocation().getBlock();
-        Block headDest = currentBlock.getRelative(0, 1, 0);
-        Block aboveHeadDest = currentBlock.getRelative(0, 2, 0);
-        if (currentBlock.getType().isAir()
-                && headDest.isPassable()
-                && aboveHeadDest.isPassable()
-                && botMayChange(bot, currentBlock, Material.END_STONE)) {
+        if (currentBlock.getType().isAir() && botMayChange(bot, currentBlock, Material.END_STONE)) {
             data.endStones--;
             data.lastEndStoneMs = now;
             holdMaterialForAction(bot, data, Material.END_STONE, 800L, now);
@@ -3224,12 +3214,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (data.placedCobwebLoc != null && now >= data.cobwebExpireMs) {
             World world = data.placedCobwebLoc.getWorld();
             if (world != null) {
-                int cx = data.placedCobwebLoc.getBlockX() >> 4;
-                int cz = data.placedCobwebLoc.getBlockZ() >> 4;
-                if (world.isChunkLoaded(cx, cz)) {
-                    Block block = world.getBlockAt(data.placedCobwebLoc);
-                    if (block.getType() == Material.COBWEB) block.setType(Material.AIR);
-                }
+                Block block = world.getBlockAt(data.placedCobwebLoc);
+                if (block.getType() == Material.COBWEB) block.setType(Material.AIR);
             }
             data.placedCobwebLoc = null;
         }
@@ -5381,7 +5367,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         void startBowCharging(Zombie bot, LivingEntity target, NullBot data, long now, boolean crowdVolley) {
-            if (data.bows <= 0 || data.arrows <= 0 || data.chargingBow || data.eatingApple) return;
+            if (data.bows <= 0 || data.arrows <= 0 || data.chargingBow) return;
             if (!canSee(bot, target)) return;
             data.chargingBow = true;
             data.bowChargeStartMs = now;
@@ -5448,10 +5434,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.holdingTemporaryItem = false;
             data.holdRevertAtMs = 0L;
             if (bot.getEquipment() != null && !data.eatingApple) {
-                if (data.savedBeforeActionItem != null && !data.savedBeforeActionItem.getType().isAir()) {
+                ItemStack fallback = cloneOrNull(data.role == NullRole.SOLDIER ? savedBotSword : data.getPrimaryWeapon());
+                if (data.savedBeforeActionItem != null && !data.savedBeforeActionItem.getType().isAir()
+                        && data.savedBeforeActionItem.getType() != Material.BOW) {
                     bot.getEquipment().setItemInMainHand(data.savedBeforeActionItem.clone());
                 } else {
-                    bot.getEquipment().setItemInMainHand(cloneOrNull(data.getPrimaryWeapon()));
+                    bot.getEquipment().setItemInMainHand(fallback);
                 }
             }
             data.savedBeforeActionItem = null;
@@ -6664,4 +6652,4 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return Collections.emptyList();
     }
 }
-Аналіз
+Оброблено й проаналізовано в коді
