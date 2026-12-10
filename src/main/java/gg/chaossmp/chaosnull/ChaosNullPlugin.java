@@ -1,8 +1,3 @@
-
-
-
-Значок JAVA
-ChaosNullPlugin_fixed
 package gg.chaossmp.chaosnull;
 
 import org.bukkit.Effect;
