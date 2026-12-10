@@ -6652,4 +6652,3 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return Collections.emptyList();
     }
 }
-Оброблено й проаналізовано в коді
