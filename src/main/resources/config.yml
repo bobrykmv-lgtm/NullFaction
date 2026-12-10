@@ -1,177 +1,1266 @@
+# Ник текущего лидера (если пусто — любой OP может назначить лидера через /chaosnull leader <ник>)
 leader: Infernus
-null-active: true
-hardcore-mode: false
 
+# Список игроков во фракции NULL (сохраняется автоматически)
 members:
-  - Infernus
+- alinex
+- bogdan2400
+- eggchan
+- giplerik
+- infernus
+- judelow
+- kurorei
+- low
+- overlord_9029
+- pio_n4k
+- swizzy012
+- verderi
 
-group-inv:
-  commander: true
-  army: true
-  workers: true
-  raiders: true
-
-groups:
-  commander:
-    shulker: {}
-  army:
-    shulker: {}
-  workers:
-    shulker: {}
-  raiders:
-    shulker: {}
-
+# Настройки и шаблоны экипировки ботов NULL (сохраняются автоматически через /chaosnull bot ...)
 bot-config:
+  min-bots: 0
+  max-total-bots: 10000
+  golden-apples-per-bot: 384
+  heal-threshold-hp: 14.0
+  formation:
+    back-distance: 2.2
+    row-spacing: 1.35
+    col-spacing: 1.25
+  armor:
+    helmet:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_helmet
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '9'
+      schema_version: 1
+    chestplate:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_chestplate
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '10'
+      schema_version: 1
+    leggings:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_leggings
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '12'
+      schema_version: 1
+    boots:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_boots
+      count: 1
+      components:
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+        minecraft:damage: '11'
+      schema_version: 1
+  cobwebs-per-bot: 16
+  xp-bottles-per-bot: 64
+  end-stones-per-bot: 64
+  ender-pearls-per-bot: 16
+  strength-potions-per-bot: 8
+  speed-potions-per-bot: 8
+  chat:
+    enabled: true
+    reply-chance: 0.75
+  sword:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:netherite_sword
+    count: 1
+    components:
+      minecraft:repair_cost: '63'
+      minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+    schema_version: 1
+  shield:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:shield
+    count: 1
+    components:
+      minecraft:banner_patterns: '[{color:"white",pattern:"minecraft:circle"}]'
+      minecraft:repair_cost: '3'
+      minecraft:enchantments: '{"minecraft:mending":1,"minecraft:unbreaking":3}'
+      minecraft:base_color: '"black"'
+    schema_version: 1
+  kirka:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:netherite_pickaxe
+    count: 1
+    components:
+      minecraft:repair_cost: '15'
+      minecraft:enchantments: '{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3}'
+    schema_version: 1
+  axe:
+    ==: org.bukkit.inventory.ItemStack
+    DataVersion: 4671
+    id: minecraft:netherite_axe
+    count: 1
+    components:
+      minecraft:repair_cost: '7'
+      minecraft:enchantments: '{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3}'
+    schema_version: 1
+  arrows-per-bot: 64
+  wind-charges-per-bot: 32
+  roles:
+    soldier:
+      armor:
+        helmet:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_helmet
+          count: 1
+          components:
+            minecraft:enchantments: '{"minecraft:protection":4}'
+          schema_version: 1
+        chestplate:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_chestplate
+          count: 1
+          components:
+            minecraft:enchantments: '{"minecraft:protection":4}'
+          schema_version: 1
+        leggings:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_leggings
+          count: 1
+          components:
+            minecraft:enchantments: '{"minecraft:protection":4}'
+          schema_version: 1
+        boots:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_boots
+          count: 1
+          components:
+            minecraft:enchantments: '{"minecraft:protection":4}'
+          schema_version: 1
+      sword:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_sword
+        count: 1
+        components:
+          minecraft:enchantments: '{"minecraft:sharpness":5}'
+        schema_version: 1
+    macers:
+      armor:
+        helmet:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_helmet
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '9'
+          schema_version: 1
+        chestplate:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_chestplate
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:diamond",pattern:"minecraft:flow"}'
+            minecraft:damage: '10'
+          schema_version: 1
+        leggings:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_leggings
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '12'
+          schema_version: 1
+        boots:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_boots
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '11'
+          schema_version: 1
+      mace:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:mace
+        count: 1
+        components:
+          minecraft:repair_cost: '15'
+          minecraft:enchantments: '{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2}'
+          minecraft:damage: '12'
+        schema_version: 1
+      sword:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_sword
+        count: 1
+        components:
+          minecraft:repair_cost: '63'
+          minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+        schema_version: 1
+    me:
+      armor:
+        helmet:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_helmet
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '9'
+          schema_version: 1
+        chestplate:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_chestplate
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:emerald",pattern:"minecraft:flow"}'
+            minecraft:damage: '10'
+          schema_version: 1
+        leggings:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_leggings
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '12'
+          schema_version: 1
+        boots:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_boots
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '11'
+          schema_version: 1
+      mace:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:mace
+        count: 1
+        components:
+          minecraft:repair_cost: '15'
+          minecraft:enchantments: '{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2}'
+          minecraft:damage: '12'
+        schema_version: 1
+      sword:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_sword
+        count: 1
+        components:
+          minecraft:repair_cost: '63'
+          minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+        schema_version: 1
+      elytra:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:elytra
+        count: 1
+        components:
+          minecraft:repair_cost: '31'
+          minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+          minecraft:damage: '43'
+        schema_version: 1
+    se:
+      armor:
+        helmet:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_helmet
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '9'
+          schema_version: 1
+        chestplate:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_chestplate
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:lapis",pattern:"minecraft:flow"}'
+            minecraft:damage: '10'
+          schema_version: 1
+        leggings:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_leggings
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '12'
+          schema_version: 1
+        boots:
+          ==: org.bukkit.inventory.ItemStack
+          DataVersion: 4671
+          id: minecraft:netherite_boots
+          count: 1
+          components:
+            minecraft:repair_cost: '7'
+            minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+            minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+            minecraft:damage: '11'
+          schema_version: 1
+      sword:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_sword
+        count: 1
+        components:
+          minecraft:repair_cost: '63'
+          minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+        schema_version: 1
+      spear:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_spear
+        count: 1
+        components:
+          minecraft:attribute_modifiers: '[{amount:10.0d,id:"minecraft:1793799181643",operation:"add_value",type:"minecraft:attack_speed"}]'
+          minecraft:repair_cost: '31'
+          minecraft:lore: '[{color:"gold",italic:0b,text:"легендарное копье созданное
+            самим богом"}]'
+          minecraft:enchantments: '{"minecraft:efficiency":5,"minecraft:knockback":2,"minecraft:lunge":3,"minecraft:mending":1,"minecraft:power":5,"minecraft:sharpness":5,"minecraft:unbreaking":3}'
+          minecraft:custom_name: '{color:"#8000FF",italic:0b,text:"копье хаоса"}'
+        schema_version: 1
+      elytra:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:elytra
+        count: 1
+        components:
+          minecraft:repair_cost: '31'
+          minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+          minecraft:damage: '43'
+        schema_version: 1
+  totems-per-role-bot: 4
+  fireworks-per-bot: 24
   commander:
-    health: 45.0
-    speed: 0.31
-    attack-damage: 12.0
-    fire-immune: true
-    water-immune: true
-    follow-leader: true
-    defend-leader: true
-    inventory:
-      helmet: NETHERITE_HELMET
-      chestplate: NETHERITE_CHESTPLATE
-      leggings: NETHERITE_LEGGINGS
-      boots: NETHERITE_BOOTS
-      main_hand: NETHERITE_SWORD
-      off_hand: SHIELD
-  soldier:
-    health: 24.0
-    speed: 0.28
-    attack-damage: 9.0
-    fire-immune: true
-    water-immune: false
-    follow-leader: true
-    defend-leader: true
-    inventory:
-      helmet: NETHERITE_HELMET
-      chestplate: NETHERITE_CHESTPLATE
-      leggings: NETHERITE_LEGGINGS
-      boots: NETHERITE_BOOTS
-      main_hand: NETHERITE_SWORD
-      off_hand: SHIELD
-  macers:
-    health: 28.0
-    speed: 0.29
-    attack-damage: 15.0
-    fire-immune: true
-    water-immune: false
-    follow-leader: true
-    defend-leader: true
-    inventory:
-      helmet: NETHERITE_HELMET
-      chestplate: NETHERITE_CHESTPLATE
-      leggings: NETHERITE_LEGGINGS
-      boots: NETHERITE_BOOTS
-      main_hand: MACE
-      off_hand: WIND_CHARGE
-  me:
-    health: 26.0
-    speed: 0.30
-    attack-damage: 13.0
-    fire-immune: true
-    water-immune: false
-    follow-leader: true
-    defend-leader: true
-    inventory:
-      helmet: NETHERITE_HELMET
-      chestplate: NETHERITE_CHESTPLATE
-      leggings: NETHERITE_LEGGINGS
-      boots: NETHERITE_BOOTS
-      main_hand: MACE
-      off_hand: SHIELD
-  se:
-    health: 26.0
-    speed: 0.29
-    attack-damage: 12.0
-    fire-immune: true
-    water-immune: true
-    follow-leader: true
-    defend-leader: true
-    inventory:
-      helmet: NETHERITE_HELMET
-      chestplate: NETHERITE_CHESTPLATE
-      leggings: NETHERITE_LEGGINGS
-      boots: NETHERITE_BOOTS
-      main_hand: NETHERITE_SPEAR
-      off_hand: SHIELD
-
-rules:
-  loyalty: "Беспрекословное подчинение лидеру фракции NULL."
-  grief: "Запрещено ломать союзные базы без приказа командира."
-  tribute: "Часть добытых ресурсов передаётся в общий фонд фракции."
-
-work-web:
-  enabled: true
-  interval-seconds: 10
-  points-per-tick: 5
-
-ai-civilization:
-  enabled: true
-  auto-heal-amount: 1.0
-
-raiders:
-  enabled: true
-  default-group: raiders
+    armor:
+      helmet:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_helmet
+        count: 1
+        components:
+          minecraft:repair_cost: '7'
+          minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+          minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+          minecraft:damage: '169'
+        schema_version: 1
+      chestplate:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_chestplate
+        count: 1
+        components:
+          minecraft:repair_cost: '15'
+          minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:thorns":3,"minecraft:unbreaking":3}'
+          minecraft:trim: '{material:"minecraft:quartz",pattern:"minecraft:flow"}'
+          minecraft:damage: '134'
+        schema_version: 1
+      leggings:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_leggings
+        count: 1
+        components:
+          minecraft:repair_cost: '7'
+          minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+          minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+          minecraft:damage: '164'
+        schema_version: 1
+      boots:
+        ==: org.bukkit.inventory.ItemStack
+        DataVersion: 4671
+        id: minecraft:netherite_boots
+        count: 1
+        components:
+          minecraft:repair_cost: '7'
+          minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+          minecraft:trim: '{material:"minecraft:netherite",pattern:"minecraft:flow"}'
+          minecraft:damage: '150'
+        schema_version: 1
+    mace:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:mace
+      count: 1
+      components:
+        minecraft:repair_cost: '15'
+        minecraft:enchantments: '{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2}'
+        minecraft:damage: '27'
+      schema_version: 1
+    sword:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_sword
+      count: 1
+      components:
+        minecraft:repair_cost: '127'
+        minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+        minecraft:damage: '14'
+      schema_version: 1
+    elytra:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:elytra
+      count: 1
+      components:
+        minecraft:repair_cost: '31'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3}'
+        minecraft:damage: '189'
+      schema_version: 1
+  max-total-bots: 30
 
 messages:
-  no-permission: "<red>У вас недостаточно прав для выполнения этой команды.</red>"
-  player-only: "<red>Эта команда доступна только игрокам.</red>"
-  player-not-found: "<red>Игрок <yellow>%player%</yellow> не найден на сервере.</red>"
-  invalid-number: "<red>Некорректное число: <yellow>%value%</yellow>.</red>"
-  unknown-command: "<red>Неизвестная подкоманда: <yellow>%cmd%</yellow>. Используйте <white>/chaosnull help</white>.</red>"
-  reloaded: "<green>Конфигурация и данные плагина ChaosNull успешно перезагружены.</green>"
-  status: "<gold>NULL Status:</gold> <gray>Лидер:</gray> <white>%leader%</white> <gray>|</gray> <gray>Активен:</gray> <white>%active%</white> <gray>|</gray> <gray>Хардкор:</gray> <white>%hardcore%</white> <gray>|</gray> <gray>Ботов:</gray> <white>%bots%</white> <gray>|</gray> <gray>Участников:</gray> <white>%members%</white>"
-  leader-set: "<green>Новый лидер фракции NULL назначен: <yellow>%leader%</yellow>.</green>"
-  member-added: "<green>Игрок <yellow>%player%</yellow> добавлен в фракцию NULL.</green>"
-  member-removed: "<yellow>Игрок <white>%player%</white> удалён из фракции NULL.</yellow>"
-  null-enabled: "<green>Режим фракции NULL включён.</green>"
-  null-disabled: "<red>Режим фракции NULL выключён.</red>"
-  hardcore-enabled: "<dark_red>Хардкор-режим ботов включён: боты удаляются при смерти.</dark_red>"
-  hardcore-disabled: "<green>Хардкор-режим ботов выключён.</green>"
-  workweb-toggled: "<aqua>Сеть труда (work-web): <white>%state%</white>.</aqua>"
-  aivc-toggled: "<aqua>Автономное поведение ботов (ai-civilization): <white>%state%</white>.</aqua>"
-  bot-spawned: "<green>Создан бот роли <yellow>%role%</yellow> в группе <aqua>%group%</aqua>.</green>"
-  bots-removed: "<yellow>Удалено ботов: <white>%count%</white>.</yellow>"
-  no-bots-found: "<red>Боты для области <yellow>%group%</yellow> не найдены.</red>"
-  follow-on: "<green>Авто-приказ в чате для участников фракции <bold>ВКЛЮЧЁН</bold>.</green>"
-  follow-off: "<yellow>Авто-приказ в чате для участников фракции <bold>ВЫКЛЮЧЕН</bold>.</yellow>"
-  order-stop: "<yellow>Боты (<white>%count%</white>) получили приказ остановиться и удерживать позицию.</yellow>"
-  order-follow: "<green>Боты (<white>%count%</white>) направляются к игроку <yellow>%player%</yellow>.</green>"
-  order-attack: "<red>Боты (<white>%count%</white>) атакуют цель <yellow>%target%</yellow>.</red>"
-  order-move: "<aqua>Боты (<white>%count%</white>) выполняют приказ: <white>%order%</white>.</aqua>"
-  formation-applied: "<green>Формация <yellow>%formation%</yellow> применена к <aqua>%scope%</aqua>.</green>"
-  group-created: "<green>Группа <yellow>%group%</yellow> создана.</green>"
-  group-inv-on: "<green>Инвентарь/выдача для группы <yellow>%group%</yellow> <bold>ВКЛЮЧЕНА</bold>.</green>"
-  group-inv-off: "<red>Инвентарь/выдача для группы <yellow>%group%</yellow> <bold>ВЫКЛЮЧЕНА</bold>.</red>"
-  not-holding-shulker: "<red>Возьмите в основную руку шалкер-бокс с содержимым.</red>"
-  group-shulker-saved: "<green>Шалкер для группы <yellow>%group%</yellow> сохранён.</green>"
-  shulker-given: "<green>Выдан шалкер фракции NULL для группы <yellow>%group%</yellow>.</green>"
-  preset-saved: "<green>Пресет экипировки для <yellow>%target%</yellow> сохранён.</green>"
-  stat-updated: "<green>Параметр <aqua>%stat%</aqua> роли <yellow>%role%</yellow> установлен в <white>%value%</white>.</green>"
-  rules-header: "<gold>=== Правила фракции NULL ===</gold>"
-  rule-set: "<green>Правило <yellow>%rule%</yellow> обновлено: <white>%value%</white>.</green>"
-  trade-balance: "<gold>Баланс <yellow>%player%</yellow>:</gold> <green>Торговые очки: %trade%</green> <gray>|</gray> <aqua>Ресурсы: %resources%</aqua>"
-  trade-given: "<green>Выдано <yellow>%amount%</yellow> торговых очков игроку <white>%player%</white> (баланс: <aqua>%balance%</aqua>).</green>"
-  trade-not-enough: "<red>Недостаточно торговых очков. Нужно: <yellow>%cost%</yellow>, у вас: <white>%balance%</white>.</red>"
-  trade-unknown-item: "<red>Неизвестный товар для покупки: <yellow>%item%</yellow>.</red>"
-  trade-bought: "<green>Приобретено: <yellow>%item%</yellow> за <aqua>%cost%</aqua> торговых очков.</green>"
-  scout-report: "<aqua>[Разведка %radius%м]</aqua> <gray>Игроков:</gray> <white>%players%</white> <gray>|</gray> <gray>Враждебных мобов:</gray> <white>%hostiles%</white>"
-  teleported: "<green>Телепортация к игроку <yellow>%player%</yellow>.</green>"
-  help-header: "<gold>=== Команды ChaosNull ===</gold>"
-  help-body: "<gray>/chaosnull status | reload | leader <ник> | member <add|remove> <ник> | null <on|off> | hardcore <on|off> | workweb <on|off> | aivc <on|off> | spawn <роль> <группа> [имя] | removeall | follow | send <цель> <группа> <приказ> | formation <формация> [область] | group <create|inv|setshulker|giveshulker> ... | bot <setpreset|setstat> ... | rules [set <ключ> <текст>] | trade <balance|give|buy> ... | scout [радиус] | tp <ник></gray>"
-  usage-leader: "<yellow>Использование: /chaosnull leader <ник></yellow>"
-  usage-member: "<yellow>Использование: /chaosnull member <add|remove> <ник></yellow>"
-  usage-null: "<yellow>Использование: /chaosnull null <on|off></yellow>"
-  usage-hardcore: "<yellow>Использование: /chaosnull hardcore <on|off></yellow>"
-  usage-workweb: "<yellow>Использование: /chaosnull workweb <on|off></yellow>"
-  usage-aivc: "<yellow>Использование: /chaosnull aivc <on|off></yellow>"
-  usage-send: "<yellow>Использование: /chaosnull send <цель> <группа> <приказ></yellow>"
-  usage-formation: "<yellow>Использование: /chaosnull formation <line|wedge|circle|guard|column> [область]</yellow>"
-  usage-group: "<yellow>Использование: /chaosnull group <create|inv|setshulker|giveshulker> ...</yellow>"
-  usage-bot: "<yellow>Использование: /chaosnull bot <setpreset|setstat> ...</yellow>"
-  usage-rules: "<yellow>Использование: /chaosnull rules set <ключ> <текст></yellow>"
-  usage-trade: "<yellow>Использование: /chaosnull trade <balance|give|buy> ...</yellow>"
-  usage-tp: "<yellow>Использование: /chaosnull tp <ник></yellow>"
+  no-permission: <red>Эта команда доступна только OP или лидеру NULL (<white>{leader}<red>).
+  leader-only: <red>Эту команду может использовать только лидер NULL (<white>{leader}<red>).
+  leader-locked: <red>Лидер уже назначен (<white>{leader}<red>). Менять его может
+    только текущий лидер.
+  leader-set: '<dark_purple>[NULL] <gray>Новый лидер фракции NULL: <light_purple>{leader}'
+  leader-cleared: <dark_purple>[NULL] <gray>Лидер снят. Любой OP может назначить нового
+    через <white>/chaosnull leader <ник><gray>.
+  usage: '<gray>Использование: <white>/chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot>'
+  added: <dark_purple>[NULL] <gray>Игрок <white>{player} <gray>добавлен в список NULL.
+  already-in: <yellow>[NULL] <gray>Игрок <white>{player} <gray>уже есть в списке NULL.
+  removed: <dark_purple>[NULL] <gray>Игрок <white>{player} <gray>удалён из списка
+    NULL.
+  not-in: <red>[NULL] <gray>Игрока <white>{player} <gray>нет в списке NULL.
+  tp-target-offline: <red>[NULL] <gray>Цель телепортации <white>{target} <gray>сейчас
+    не в сети.
+  tp-success: '<dark_purple>[NULL] <gray>Телепортировано участников к <white>{target}<gray>:
+    <light_purple>{count}'
+  tp-summoned: <dark_purple>[NULL] <gray>Вас призвал лидер <white>{target}<gray>.
+  totem-given: <dark_purple>[NULL] <gray>Вы получили <light_purple>Totem of NULL <gray>с
+    Проклятием утраты.
+  totem-triggered-leader: '<dark_purple>[NULL] <red>Ваш Totem of NULL сбит! Погибло
+    участников NULL: <white>{count}'
+  totem-triggered-victim: <dark_purple>[NULL] <red>Сбит Totem of NULL лидера <white>{leader}<red>...
+    Проклятие забрало вас.
+  list-empty: <gray>[NULL] Список участников пуст.
+  list-header: '<dark_purple>[NULL] <gray>Участники ({count}): <white>{members}'
+  group-create-usage: '<gray>Использование: <white>/chaosnull creategroup <название>'
+  group-delete-usage: '<gray>Использование: <white>/chaosnull deletegroup <название>'
+  group-user-usage: '<gray>Использование: <white>/chaosnull group user <ник> [группа]'
+  group-created: <dark_purple>[NULL] <green>Группа <white>{group} <green>создана.
+  group-already-exists: <yellow>[NULL] <gray>Группа <white>{group} <gray>уже существует.
+  group-not-found: <red>[NULL] <gray>Группа <white>{group} <gray>не найдена.
+  group-deleted: <dark_purple>[NULL] <gray>Группа <white>{group} <gray>удалена.
+  group-user-set: <dark_purple>[NULL] <gray>Игрок <white>{player} <gray>назначен в
+    группу <light_purple>{group}<gray>.
+  group-user-info: '<dark_purple>[NULL] <gray>Группа игрока <white>{player}<gray>:
+    <light_purple>{group}'
+  shulker-usage: '<gray>Использование: <white>/chaosnull shulker <add|safe|clear>
+    [группа]'
+  shulker-hold-required: <red>[NULL] <gray>Возьмите шалкер в главную руку.
+  shulker-staged: <dark_purple>[NULL] <gray>Шалкер считан! Введите <white>/chaosnull
+    shulker safe<gray>, чтобы сохранить его.
+  shulker-staged-group: <dark_purple>[NULL] <gray>Шалкер считан для группы <light_purple>{group}<gray>!
+    Введите <white>/chaosnull shulker safe {group}<gray>.
+  shulker-nothing-to-save: <red>[NULL] <gray>Сначала возьмите шалкер в руку и введите
+    <white>/chaosnull shulker add<gray>.
+  shulker-nothing-to-save-group: <red>[NULL] <gray>Сначала введите <white>/chaosnull
+    shulker add {group} <gray>с шалкером в руке.
+  shulker-saved: <dark_purple>[NULL] <green>Общий стартовый шалкер NULL сохранён!
+  shulker-saved-group: <dark_purple>[NULL] <green>Стартовый шалкер для группы <white>{group}
+    <green>сохранён!
+  shulker-cleared: <dark_purple>[NULL] <gray>Общий стартовый шалкер NULL удалён.
+  shulker-cleared-group: <dark_purple>[NULL] <gray>Стартовый шалкер группы <white>{group}
+    <gray>удалён.
+  shulker-given-on-join: <dark_purple>[NULL] <gray>Вы зашли без вещей и получили стартовый
+    шалкер фракции NULL.
+  shulker-given-on-join-group: <dark_purple>[NULL] <gray>Вы зашли без вещей и получили
+    стартовый шалкер группы <light_purple>{group}<gray>.
+  bot-usage: '<gray>Использование: <white>/chaosnull bot <add|armor|sword|shield|clear|stops>'
+  bot-spawned: '<dark_purple>[NULL] <gray>Заспавнено ботов NULL по кругу: <light_purple>{count}'
+  bot-cleared: '<dark_purple>[NULL] <gray>Удалено ботов NULL: <light_purple>{count}'
+  bot-none-active: <gray>[NULL] Активных ботов NULL сейчас нет.
+  bot-armor-staged: <dark_purple>[NULL] <gray>Надетая броня считана! Введите <white>/chaosnull
+    bot armor safe<gray>, чтобы сохранить её.
+  bot-armor-saved: <dark_purple>[NULL] <green>Броня ботов NULL сохранена в конфиг!
+  bot-armor-cleared: <dark_purple>[NULL] <gray>Броня ботов NULL очищена.
+  bot-sword-staged: <dark_purple>[NULL] <gray>Меч из руки считан! Введите <white>/chaosnull
+    bot sword safe<gray>, чтобы сохранить его.
+  bot-sword-saved: <dark_purple>[NULL] <green>Меч ботов NULL сохранён в конфиг!
+  bot-sword-cleared: <dark_purple>[NULL] <gray>Меч ботов NULL очищён.
+  bot-totem-killed: '<dark_purple>[NULL] <red>Ваш Totem of NULL сбит! Погибло ботов
+    NULL: <white>{count}'
+
+groups:
+  soldats:
+    created: true
+    invisibility: true
+  leader:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:yellow_shulker_box
+      count: 1
+      components:
+        minecraft:container: '[{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:0},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:1},{item:{components:{"minecraft:custom_data":{PublicBukkitValues:{"nullfaction:totem_of_null":1b}},"minecraft:custom_name":{bold:1b,color:"dark_purple",italic:0b,text:"Totem
+          of NULL"},"minecraft:enchantments":{"minecraft:vanishing_curse":1},"minecraft:lore":[{color:"gray",italic:0b,text:"Символ
+          связи фракции NULL"},{color:"red",italic:0b,text:"Если собьют — все в списке
+          NULL умрут"}]},count:1,id:"minecraft:totem_of_undying"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:3},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:mending":1,"minecraft:protection":4,"minecraft:respiration":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{count:64,id:"minecraft:wind_charge"},slot:6},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:7},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:8},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{count:64,id:"minecraft:experience_bottle"},slot:11},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:repair_cost":15,"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:thorns":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:64,id:"minecraft:wind_charge"},slot:15},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:16},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:17},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:18},{item:{count:1,id:"minecraft:totem_of_undying"},slot:19},{item:{count:64,id:"minecraft:ender_chest"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:21},{item:{components:{"minecraft:enchantments":{"minecraft:depth_strider":3,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:elytra"},slot:23},{item:{count:64,id:"minecraft:wind_charge"},slot:24},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:25},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:26}]'
+      schema_version: 1
+    invisibility: true
+  roketmacers:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:yellow_shulker_box
+      count: 1
+      components:
+        minecraft:container: '[{item:{count:1,id:"minecraft:bundle"},slot:0},{item:{count:1,id:"minecraft:totem_of_undying"},slot:1},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:3},{item:{components:{"minecraft:damage":9,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:6},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:7},{item:{count:64,id:"minecraft:golden_apple"},slot:8},{item:{count:64,id:"minecraft:end_stone"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:11},{item:{components:{"minecraft:damage":10,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:copper",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:damage":12,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:15},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:16},{item:{count:64,id:"minecraft:golden_apple"},slot:17},{item:{count:8,id:"minecraft:ender_chest"},slot:18},{item:{count:1,id:"minecraft:totem_of_undying"},slot:19},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":1},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:21},{item:{components:{"minecraft:damage":11,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:elytra"},slot:23},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:24},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:25},{item:{count:64,id:"minecraft:golden_apple"},slot:26}]'
+      schema_version: 1
+    invisibility: true
+  commander:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:black_shulker_box
+      count: 1
+      components:
+        minecraft:custom_name: '"Commander kit"'
+        minecraft:container: '[{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:elytra"},slot:0},{item:{count:1,id:"minecraft:totem_of_undying"},slot:1},{item:{count:1,id:"minecraft:totem_of_undying"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:3},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:4},{item:{count:16,id:"minecraft:ender_pearl"},slot:5},{item:{count:64,id:"minecraft:breeze_rod"},slot:6},{item:{count:64,id:"minecraft:wind_charge"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{components:{"minecraft:custom_name":"Vengeance","minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":2},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{count:64,id:"minecraft:ender_chest"},slot:11},{item:{components:{"minecraft:custom_name":"Karma","minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_axe"},slot:12},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:13},{item:{count:16,id:"minecraft:ender_pearl"},slot:14},{item:{count:64,id:"minecraft:breeze_rod"},slot:15},{item:{count:64,id:"minecraft:wind_charge"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{components:{"minecraft:custom_name":"The
+          oinker","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:18},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:19},{item:{count:64,id:"minecraft:experience_bottle"},slot:20},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:21},{item:{components:{"minecraft:fireworks":{flight_duration:3b}},count:64,id:"minecraft:firework_rocket"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:mending":1,"minecraft:protection":4,"minecraft:respiration":3,"minecraft:unbreaking":3},"minecraft:repair_cost":31,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:23},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:quartz",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_chestplate"},slot:24},{item:{components:{"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":15,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:25},{item:{components:{"minecraft:enchantments":{"minecraft:depth_strider":3,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:26}]'
+      schema_version: 1
+    invisibility: true
+  carts:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:orange_shulker_box
+      count: 1
+      components:
+        minecraft:custom_name: '"Нулл карт"'
+        minecraft:container: '[{item:{components:{"minecraft:bundle_contents":[{count:64,id:"minecraft:powered_rail"}]},count:1,id:"minecraft:bundle"},slot:0},{item:{count:8,id:"minecraft:ender_chest"},slot:1},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:2},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:3},{item:{components:{"minecraft:damage":9,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{count:64,id:"minecraft:golden_apple"},slot:6},{item:{count:1,id:"minecraft:tnt_minecart"},slot:7},{item:{count:1,id:"minecraft:tnt_minecart"},slot:8},{item:{count:64,id:"minecraft:powered_rail"},slot:9},{item:{count:1,id:"minecraft:totem_of_undying"},slot:10},{item:{count:1,id:"minecraft:totem_of_undying"},slot:11},{item:{components:{"minecraft:damage":10,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:iron",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:damage":1,"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:damage":12,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:64,id:"minecraft:golden_apple"},slot:15},{item:{count:1,id:"minecraft:tnt_minecart"},slot:16},{item:{count:1,id:"minecraft:tnt_minecart"},slot:17},{item:{count:64,id:"minecraft:arrow"},slot:18},{item:{count:64,id:"minecraft:arrow"},slot:19},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:20},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:21},{item:{components:{"minecraft:damage":11,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:flame":1,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:bow"},slot:23},{item:{count:64,id:"minecraft:golden_apple"},slot:24},{item:{count:1,id:"minecraft:tnt_minecart"},slot:25},{item:{count:1,id:"minecraft:tnt_minecart"},slot:26}]'
+      schema_version: 1
+    invisibility: true
+  spearmace:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:brown_shulker_box
+      count: 1
+      components:
+        minecraft:custom_name: '"Спир мейс нулл"'
+        minecraft:container: '[{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:0},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:1},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:2},{item:{components:{"minecraft:attribute_modifiers":[{amount:10.0d,id:"minecraft:1793799181643",operation:"add_value",type:"minecraft:attack_speed"}],"minecraft:custom_name":{color:"#8000FF",italic:0b,text:"копье
+          хаоса"},"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:knockback":2,"minecraft:lunge":3,"minecraft:mending":1,"minecraft:power":5,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:lore":[{color:"gold",italic:0b,text:"легендарное
+          копье созданное самим богом"}],"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_spear"},slot:3},{item:{components:{"minecraft:damage":9,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:5},{item:{count:1,id:"minecraft:totem_of_undying"},slot:6},{item:{count:64,id:"minecraft:wind_charge"},slot:7},{item:{count:64,id:"minecraft:golden_apple"},slot:8},{item:{count:64,id:"minecraft:end_stone"},slot:9},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:10},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:11},{item:{components:{"minecraft:damage":10,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:amethyst",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:damage":12,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:1,id:"minecraft:totem_of_undying"},slot:15},{item:{count:64,id:"minecraft:wind_charge"},slot:16},{item:{count:64,id:"minecraft:golden_apple"},slot:17},{item:{count:64,id:"minecraft:ender_chest"},slot:18},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:19},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:density":5,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":1},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:21},{item:{components:{"minecraft:damage":11,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:netherite",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:23},{item:{count:1,id:"minecraft:totem_of_undying"},slot:24},{item:{count:64,id:"minecraft:wind_charge"},slot:25},{item:{count:64,id:"minecraft:golden_apple"},slot:26}]'
+      schema_version: 1
+    invisibility: true
+  hunternull:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:cyan_shulker_box
+      count: 1
+      components:
+        minecraft:container: '[{item:{count:16,id:"minecraft:ender_pearl"},slot:0},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:1},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:2},{item:{components:{"minecraft:custom_name":"???","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_sword"},slot:3},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:knockback":1,"minecraft:looting":3,"minecraft:sharpness":5,"minecraft:unbreaking":3},"minecraft:repair_cost":31},count:1,id:"minecraft:netherite_axe"},slot:5},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:6},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{count:16,id:"minecraft:ender_pearl"},slot:9},{item:{count:64,id:"minecraft:breeze_rod"},slot:10},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:11},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{count:64,id:"minecraft:oak_log"},slot:13},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:silence"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{components:{"minecraft:banner_patterns":[{color:"white",pattern:"minecraft:circle"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:15},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{count:16,id:"minecraft:ender_pearl"},slot:18},{item:{count:64,id:"minecraft:enchanted_golden_apple"},slot:19},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_invisibility"}},count:1,id:"minecraft:splash_potion"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:riptide":3,"minecraft:sharpness":5},"minecraft:repair_cost":7},count:1,id:"minecraft:trident"},slot:21},{item:{components:{"minecraft:enchantments":{"minecraft:aqua_affinity":1,"minecraft:feather_falling":4,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3},"minecraft:repair_cost":127,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:flow"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:custom_name":"?","minecraft:enchantments":{"minecraft:breach":4,"minecraft:mending":1,"minecraft:unbreaking":3,"minecraft:wind_burst":3},"minecraft:repair_cost":15},count:1,id:"minecraft:mace"},slot:23},{item:{count:1,id:"minecraft:water_bucket"},slot:24},{item:{count:64,id:"minecraft:experience_bottle"},slot:25},{item:{count:64,id:"minecraft:experience_bottle"},slot:26}]'
+      schema_version: 1
+    invisibility: true
+  thefool02:
+    created: true
+    shulker:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:red_shulker_box
+      count: 1
+      components:
+        minecraft:container: '[{item:{count:64,id:"minecraft:golden_apple"},slot:0},{item:{count:64,id:"minecraft:oak_log"},slot:1},{item:{count:64,id:"minecraft:golden_apple"},slot:2},{item:{components:{"minecraft:banner_patterns":[{color:"yellow",pattern:"minecraft:mojang"},{color:"yellow",pattern:"minecraft:triangle_bottom"},{color:"black",pattern:"minecraft:rhombus"},{color:"red",pattern:"minecraft:gradient"},{color:"yellow",pattern:"minecraft:triangles_bottom"}],"minecraft:base_color":"black","minecraft:enchantments":{"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":3},count:1,id:"minecraft:shield"},slot:3},{item:{components:{"minecraft:damage":9,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_helmet"},slot:4},{item:{components:{"minecraft:custom_name":"Im
+          Flame","minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:silk_touch":1,"minecraft:unbreaking":3},"minecraft:repair_cost":15},count:1,id:"minecraft:netherite_pickaxe"},slot:5},{item:{count:1,id:"minecraft:totem_of_undying"},slot:6},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:7},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:8},{item:{count:64,id:"minecraft:cooked_beef"},slot:9},{item:{count:64,id:"minecraft:experience_bottle"},slot:10},{item:{count:64,id:"minecraft:golden_apple"},slot:11},{item:{components:{"minecraft:damage":10,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:gold",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_chestplate"},slot:12},{item:{components:{"minecraft:custom_name":"Flame","minecraft:enchantments":{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3},"minecraft:repair_cost":63},count:1,id:"minecraft:netherite_sword"},slot:13},{item:{components:{"minecraft:damage":12,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_leggings"},slot:14},{item:{count:1,id:"minecraft:totem_of_undying"},slot:15},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_strength"}},count:1,id:"minecraft:splash_potion"},slot:16},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:strong_swiftness"}},count:1,id:"minecraft:splash_potion"},slot:17},{item:{count:64,id:"minecraft:arrow"},slot:18},{item:{count:64,id:"minecraft:ender_chest"},slot:19},{item:{count:64,id:"minecraft:golden_apple"},slot:20},{item:{components:{"minecraft:enchantments":{"minecraft:flame":1,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:bow"},slot:21},{item:{components:{"minecraft:damage":11,"minecraft:enchantments":{"minecraft:mending":1,"minecraft:protection":4,"minecraft:unbreaking":3},"minecraft:repair_cost":7,"minecraft:trim":{material:"minecraft:redstone",pattern:"minecraft:rib"}},count:1,id:"minecraft:netherite_boots"},slot:22},{item:{components:{"minecraft:custom_name":"Null","minecraft:enchantments":{"minecraft:efficiency":5,"minecraft:mending":1,"minecraft:unbreaking":3},"minecraft:repair_cost":7},count:1,id:"minecraft:netherite_axe"},slot:23},{item:{count:1,id:"minecraft:totem_of_undying"},slot:24},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:25},{item:{components:{"minecraft:potion_contents":{potion:"minecraft:long_fire_resistance"}},count:1,id:"minecraft:splash_potion"},slot:26}]'
+      schema_version: 1
+    invisibility: false
+user-groups:
+  kurorei: soldats
+  infernus: leader
+  low: spearmace
+  alinex: commander
+  giplerik: roketmacers
+  swizzy012: soldats
+  judelow: spearmace
+  pio_n4k: roketmacers
+  verderi: spearmace
+  bogdan2400: hunternull
+  eggchan: hunternull
+work-web:
+  professions:
+    builders: 2
+    raiders: 2
+    gatherers: 4
+    fighters: 4
+ai-civilization:
+  free-mode-default: false
+  leader-chat-feed: true
+  chat-throttle-ms: 6500
+  social-banter-interval-ms: 22000
+raiders:
+  allow-tnt: true
+  allow-fire: true
+  leader-safe-radius: 6
+hardcore-mode:
+  duration-ms: 180000
+  health: 20.0
+  strength-amplifier: 1
+rules:
+  leader_looking_bots_on_pvp: false
+  leader_nearby_bots_follow: true
+  leader_combat_protection: true
+  leader_attack_priority: true
+  leader_teleport_recovery: false
+  leader_formation: true
+  leader_formation_combat: false
+  combat_auto_target: false
+  combat_assist_bots: true
+  combat_friendly_fire: false
+  combat_retreat: true
+  combat_chase: true
+  combat_finish_target: true
+  combat_eat_golden_apples: true
+  combat_use_pearls: true
+  combat_use_wind_charges: true
+  combat_use_webs: true
+  reaction_delay: 350
+  reaction_randomness: 150
+  web_cooldown: 12
+  web_only_in_combat: true
+  pearl_reaction_delay: 700
+  target_prediction: true
+  perfect_tracking: false
+  formation_enabled: true
+  formation_rebuild: true
+  formation_spacing: 2.5
+  formation_follow_speed: 1.0
+  formation_combat_rebuild: false
+  soldiers_guard_leader: true
+  bots_hold_position: false
+  bots_autonomous: true
+  bots_remember_enemies: true
+  bots_remember_leader_orders: true
+  bots_share_information: true
+  bots_cooperate: true
+  bots_adapt_combat: true
+  bots_protect_allies: true
+  leader_looking_on_pvp: false
+memory:
+  formation-hazards:
+  - world2_the_end:73033:57:-27656
+  - world2_the_end:72996:58:-27624
+  - world2_the_end:72965:62:-27626
+  - world2_the_end:72943:51:-27656
+  - world2_the_end:72988:59:-27616
+  - world2_the_end:72943:49:-27657
+  - world2_the_end:72985:61:-27617
+  - world2_the_end:72980:59:-27638
+  - world2_the_end:72980:60:-27635
+  - world2_the_end:72981:60:-27634
+  - world2_the_end:72945:48:-27663
+  - world2_the_end:72946:48:-27664
+  - world2_the_end:72946:48:-27665
+  - world2_the_end:72975:61:-27641
+  - world2_the_end:72972:61:-27638
+  - world2_the_end:72970:62:-27634
+  - world2_the_end:72972:62:-27635
+  - world2_the_end:72973:61:-27653
+  - world2_the_end:72983:60:-27634
+  - world2_the_end:72977:61:-27652
+  - world2_the_end:72977:61:-27639
+  - world2_the_end:72968:62:-27632
+  - world2_the_end:72974:61:-27634
+  - world2_the_end:72973:61:-27636
+  - world2_the_end:72972:61:-27651
+  - world2_the_end:72970:62:-27632
+  - world2_the_end:72979:61:-27641
+  - world2_the_end:72982:60:-27640
+  - world2_the_end:72981:60:-27630
+  - world2_the_end:72981:60:-27633
+  - world2_the_end:72974:62:-27630
+  - world2_the_end:72970:61:-27641
+  - world2_the_end:72974:60:-27633
+  - world2_the_end:72952:58:-27661
+  - world2_the_end:72948:50:-27687
+  - world2_the_end:72957:42:-27691
+  - world2_the_end:72956:58:-27661
+  - world2_the_end:72976:60:-27633
+  - world2_the_end:72940:-28:-27679
+  - world2_the_end:72808:57:-27686
+  - world2_the_end:72817:57:-27689
+  - world2_the_end:72818:57:-27691
+  - world2_the_end:72864:60:-27714
+  - world2_the_end:72868:60:-27713
+  - world2_the_end:72828:44:-27694
+  - world2_the_end:72832:44:-27694
+  - world2_the_end:72835:44:-27693
+  - world2_the_end:72839:55:-27715
+  - world2_the_end:72824:44:-27694
+  - world2_the_end:72823:44:-27694
+  - world2_the_end:72829:58:-27705
+  - world2_the_end:72825:57:-27716
+  - world2_the_end:72816:42:-27698
+  - world2_the_end:72816:43:-27699
+  - world2_the_end:72819:44:-27697
+  - world2_the_end:72824:55:-27721
+  - world2_the_end:72822:44:-27695
+  - world2_the_end:72816:41:-27697
+  - world2_the_end:72816:41:-27696
+  - world2_the_end:72816:43:-27698
+  - world2_the_end:72821:55:-27719
+  - world2_the_end:72824:53:-27719
+  - world2_the_end:72821:55:-27720
+  - world2_the_end:72818:48:-27715
+  - world2_the_end:72821:57:-27716
+  - world2_the_end:72822:57:-27724
+  - world2_the_end:72816:41:-27695
+  - world2_the_end:72814:44:-27694
+  - world2_the_end:72812:48:-27691
+  - world2_the_end:72816:47:-27711
+  - world2_the_end:72816:47:-27714
+  - world2_the_end:72816:48:-27718
+  - world2_the_end:72817:57:-27708
+  - world2_the_end:72816:49:-27710
+  - world2_the_end:72819:49:-27716
+  - world2_the_end:72819:49:-27717
+  - world2_the_end:72814:44:-27692
+  - world2_the_end:72813:44:-27691
+  - world2_the_end:72813:44:-27690
+  - world2_the_end:72818:51:-27710
+  - world2_the_end:72819:50:-27712
+  - world2_the_end:72820:51:-27712
+  - world2_the_end:72819:51:-27711
+  - world2_the_end:72822:49:-27711
+  - world2_the_end:72822:51:-27710
+  - world2_the_end:72823:49:-27711
+  - world2_the_end:72819:48:-27709
+  - world2_the_end:72819:47:-27707
+  - world2_the_end:72838:44:-27692
+  - world2_the_end:72837:44:-27692
+  - world2_the_end:72822:43:-27690
+  - world2_the_end:72830:43:-27691
+  - world2_the_end:72829:43:-27691
+  - world2_the_end:72828:43:-27691
+  - world2_the_end:72828:43:-27689
+  - world2_the_end:72823:47:-27714
+  - world2_the_end:72823:48:-27715
+  - world2_the_end:72826:43:-27691
+  - world2_the_end:72818:46:-27707
+  - world2_the_end:72812:49:-27691
+  - world2:-218:120:3
+  - world2:-235:120:10
+  - world2:-212:121:12
+  - world2:-233:-62:6
+  - world2:-217:-63:8
+  - world2:-218:-60:9
+  - world2:-214:-59:4
+  - world2:-214:122:2
+  - world2:-199:167:6
+  - world2:-251:164:-2
+  - world2:-259:161:2
+  - world2:-252:164:-1
+  - world2:-227:-59:5
+  - world2:-210:158:5
+  - world2:-214:122:1
+  - world2:-254:163:1
+  - world2:-212:-59:7
+  - world2:-213:-62:9
+  - world2:-250:165:-3
+  - world2:-212:-58:6
+  - world2:-218:-60:4
+  - world2:-226:64:1
+  - world2:-249:163:-5
+  - world2:-221:-62:10
+  - world2:-227:-62:7
+  - world2:-227:-63:8
+  - world2:-231:-63:8
+  - world2:-211:102:9
+  - world2:-210:122:10
+  - world2:-231:-60:4
+  - world2:-248:163:-6
+  - world2:-216:122:1
+  - world2:-213:-60:7
+  - world2:-215:-63:8
+  - world2:-227:-62:8
+  - world2:-229:157:15
+  - world2:-212:73:6
+  - world2:-247:163:-8
+  - world2:-221:-63:7
+  - world2:-246:163:-9
+  - world2:-220:-61:4
+  - world2:-220:-63:6
+  - world2:-213:-58:4
+  - world2:-209:123:7
+  - world2:-260:162:4
+  - world2:-216:-60:4
+  - world2:-220:-59:3
+  - world2:-230:-62:6
+  - world2:-214:-58:4
+  - world2:-222:-60:3
+  - world2:-223:-62:8
+  - world2:-244:163:-12
+  - world2:-244:162:-13
+  - world2:-220:-61:5
+  - world2:-232:-60:5
+  - world2:-217:122:1
+  - world2:-242:165:-14
+  - world2:-225:-59:3
+  - world2:-242:162:-15
+  - world2:-224:-59:3
+  - world2:-241:163:-17
+  - world2:-228:-63:8
+  - world2:-242:162:-17
+  - world2:-241:162:-19
+  - world2:-223:-59:3
+  - world2:-228:64:0
+  - world2:-228:-60:4
+  - world2:-240:164:-21
+  - world2:-241:162:-22
+  - world2:-216:-62:8
+  - world2:-241:163:-24
+  - world2:-240:164:-23
+  - world2:-222:-60:4
+  - world2:-221:-59:3
+  - world2:-241:164:-23
+  - world2:-240:164:-22
+  - world2:-215:-62:8
+  - world2:-217:163:-11
+  - world2:-213:163:-10
+  - world2:-210:122:5
+  - world2:-214:68:11
+  - world2:-216:-58:3
+  - world2:-198:161:-15
+  - world2:-176:165:-3
+  - world2:-224:-60:5
+  - world2:-196:162:-12
+  - world2:-146:132:0
+  - world2:-159:137:-1
+  - world2:-204:163:-10
+  - world2:-202:163:-10
+  - world2:-220:164:-12
+  - world2:-165:167:5
+  - world2:-160:167:2
+  - world2:-165:167:7
+  - world2:-165:167:0
+  - world2:-193:163:-12
+  - world2:-176:165:-5
+  - world2:-201:162:-11
+  - world2:-229:-60:4
+  - world2:-218:160:-16
+  battlefield:
+    enemies:
+    - Phantom (PHANTOM, оружие=AIR, mace=false) @ -160,168,4
+    - Zombie (ZOMBIE, оружие=AIR, mace=false) @ -232,167,26
+    - Zombie (ZOMBIE, оружие=MACE, mace=true) @ -232,167,26
+    - §6§l✦ Золотая Жила (CREEPER, оружие=MACE, mace=true) @ -217,113,335
+    - Pig (PIG, оружие=MACE, mace=true) @ -222,111,333
+    - The_Fool02 (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ -169,108,215
+    - The_Fool02 (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ -171,109,215
+    - The_Fool02 (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ -168,108,215
+    - The_Fool02 (PLAYER, оружие=MACE, mace=true) @ -159,103,225
+    - The_Fool02 (PLAYER, оружие=MACE, mace=true) @ -160,86,233
+    - The_Fool02 (PLAYER, оружие=MACE, mace=true) @ -175,108,219
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73123,59,-27996
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73125,59,-27997
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73125,60,-27997
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73124,59,-27997
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73125,59,-27997
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73141,60,-27995
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73141,60,-27997
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73141,60,-27996
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73140,60,-27996
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73140,60,-27995
+    - Enderman (ENDERMAN, оружие=NETHERITE_AXE, mace=false) @ 73142,60,-27994
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73143,65,-27976
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73128,63,-28011
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73146,61,-27993
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73147,61,-27992
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73147,61,-27993
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73145,68,-27993
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73149,66,-27995
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=true) @ 73152,59,-28002
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73151,59,-28004
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73114,60,-27999
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73100,60,-28013
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73097,57,-28000
+    - eggchan (PLAYER, оружие=NETHERITE_SWORD, mace=false) @ 73100,57,-28002
+    - eggchan (PLAYER, оружие=MACE, mace=true) @ 73099,58,-27993
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73102,57,-28020
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73105,57,-28019
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73117,58,-28015
+    - Enderman (ENDERMAN, оружие=NETHERITE_CHESTPLATE, mace=false) @ 73180,58,-27998
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73159,59,-27976
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73156,60,-27972
+    - Enderman (ENDERMAN, оружие=WIND_CHARGE, mace=false) @ 73169,60,-27956
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73105,60,-27950
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73090,58,-27986
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73092,58,-27986
+    - Enderman (ENDERMAN, оружие=ELYTRA, mace=false) @ 73088,59,-27960
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73118,61,-27962
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73110,59,-27976
+    - Enderman (ENDERMAN, оружие=ENCHANTED_GOLDEN_APPLE, mace=false) @ 73132,61,-27945
+    - Enderman (ENDERMAN, оружие=MACE, mace=true) @ 73126,61,-27948
+    - Enderman (ENDERMAN, оружие=NETHERITE_SPEAR, mace=false) @ 73131,61,-27954
+    - Enderman (ENDERMAN, оружие=WIND_CHARGE, mace=false) @ 73114,60,-27978
+    - Enderman (ENDERMAN, оружие=WIND_CHARGE, mace=false) @ 73127,61,-27964
+    - Enderman (ENDERMAN, оружие=WIND_CHARGE, mace=false) @ 73128,61,-27963
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73129,61,-27958
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73128,61,-27958
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73128,61,-27961
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73123,61,-27978
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73123,61,-27979
+    - Enderman (ENDERMAN, оружие=NETHERITE_SWORD, mace=false) @ 73135,57,-28020
+    dangers:
+    - Угроза союзнику @ world2_the_end:73115,60,-27980
+    - Угроза союзнику @ world2_the_end:73115,60,-27981
+    - Угроза союзнику @ world2_the_end:73113,61,-27981
+    - Угроза союзнику @ world2_the_end:73112,59,-27983
+    - Угроза союзнику @ world2_the_end:73104,59,-27976
+    - Угроза союзнику @ world2_the_end:73104,61,-27973
+    - Угроза союзнику @ world2_the_end:73104,60,-27971
+    - Угроза союзнику @ world2_the_end:73146,61,-27974
+    - Угроза союзнику @ world2_the_end:73150,60,-27974
+    - Угроза союзнику @ world2_the_end:73163,60,-27974
+    - Угроза союзнику @ world2_the_end:73163,59,-27977
+    - Угроза союзнику @ world2_the_end:73162,59,-27978
+    - Угроза союзнику @ world2_the_end:73164,59,-27977
+    - Угроза союзнику @ world2_the_end:73172,59,-27973
+    - Угроза союзнику @ world2_the_end:73169,60,-27965
+    - Угроза союзнику @ world2_the_end:73170,60,-27964
+    - Угроза союзнику @ world2_the_end:73165,61,-27960
+    - Угроза союзнику @ world2_the_end:73163,61,-27958
+    - Угроза союзнику @ world2_the_end:73161,61,-27957
+    - Угроза союзнику @ world2_the_end:73160,62,-27957
+    - Угроза союзнику @ world2_the_end:73150,61,-27958
+    - Угроза союзнику @ world2_the_end:73145,61,-27965
+    - Угроза союзнику @ world2_the_end:73143,61,-27966
+    - Угроза союзнику @ world2_the_end:73144,61,-27966
+    - Угроза союзнику @ world2_the_end:73144,61,-27968
+    - Угроза союзнику @ world2_the_end:73143,61,-27969
+    - Угроза союзнику @ world2_the_end:73146,61,-27971
+    - Угроза союзнику @ world2_the_end:73148,61,-27972
+    - Угроза союзнику @ world2_the_end:73149,61,-27972
+    - Угроза союзнику @ world2_the_end:73151,61,-27971
+    - Угроза союзнику @ world2_the_end:73152,61,-27970
+    - Угроза союзнику @ world2_the_end:73153,61,-27970
+    - Угроза союзнику @ world2_the_end:73154,60,-27970
+    - Угроза союзнику @ world2_the_end:73156,60,-27970
+    - Угроза союзнику @ world2_the_end:73157,60,-27970
+    - Угроза союзнику @ world2_the_end:73157,60,-27971
+    - Угроза союзнику @ world2_the_end:73158,61,-27970
+    - Угроза союзнику @ world2_the_end:73160,60,-27970
+    - Угроза союзнику @ world2_the_end:73164,60,-27971
+    - Угроза союзнику @ world2_the_end:73166,60,-27971
+    - Угроза союзнику @ world2_the_end:72962,63,-27640
+    - Угроза союзнику @ world2_the_end:72963,61,-27651
+    - Угроза союзнику @ world2_the_end:72948,57,-27665
+    - Угроза союзнику @ world2_the_end:72948,57,-27673
+    - Угроза союзнику @ world2_the_end:72970,60,-27683
+    - Угроза союзнику @ world2_the_end:72990,59,-27676
+    - Угроза союзнику @ world2_the_end:72979,59,-27673
+    - Угроза союзнику @ world2_the_end:72995,57,-27688
+    - Угроза союзнику @ world2_the_end:72986,64,-27619
+    - Угроза союзнику @ world2_the_end:72993,58,-27679
+    - Угроза союзнику @ world2_the_end:72929,62,-27598
+    - Угроза союзнику @ world2_the_end:73010,57,-27684
+    - Угроза союзнику @ world2_the_end:72991,59,-27633
+    - Угроза союзнику @ world2_the_end:72995,58,-27692
+    - Угроза союзнику @ world2_the_end:72929,61,-27589
+    - Угроза союзнику @ world2_the_end:72984,60,-27630
+    - Угроза союзнику @ world2_the_end:72992,60,-27671
+    - Угроза союзнику @ world2_the_end:72979,62,-27616
+    - Угроза союзнику @ world2_the_end:73017,57,-27679
+    - Угроза союзнику @ world2_the_end:72974,57,-27688
+    - Угроза союзнику @ world2_the_end:73022,59,-27688
+    - Угроза союзнику @ world2_the_end:72973,57,-27687
+    - Угроза союзнику @ world2_the_end:72969,57,-27688
+    - Угроза союзнику @ world2_the_end:72969,62,-27610
+    - Угроза союзнику @ world2_the_end:72999,53,-27699
+    - Угроза союзнику @ world2_the_end:72941,61,-27590
+    - Угроза союзнику @ world2_the_end:73041,60,-27662
+    - Угроза союзнику @ world2_the_end:72997,59,-27613
+    - Угроза союзнику @ world2_the_end:72944,61,-27589
+    - Угроза союзнику @ world2_the_end:73029,58,-27658
+    - Угроза союзнику @ world2_the_end:72942,61,-27588
+    - Угроза союзнику @ world2_the_end:73006,59,-27684
+    - Угроза союзнику @ world2_the_end:73005,57,-27684
+    - Угроза союзнику @ world2_the_end:73002,60,-27688
+    - Угроза союзнику @ world2_the_end:72946,61,-27627
+    - Угроза союзнику @ world2_the_end:73017,65,-27612
+    - Угроза союзнику @ world2_the_end:73003,60,-27685
+    - Угроза союзнику @ world2_the_end:72950,57,-27672
+    - Угроза союзнику @ world2_the_end:72941,61,-27602
+    - Угроза союзнику @ world2_the_end:72995,59,-27690
+    - Угроза союзнику @ world2_the_end:73004,59,-27685
+    - Угроза союзнику @ world2_the_end:72941,63,-27603
+    - Угроза союзнику @ world2_the_end:73023,58,-27667
+    - Угроза союзнику @ world2_the_end:72948,55,-27675
+    - Угроза союзнику @ world2_the_end:72936,63,-27611
+    - Угроза союзнику @ world2_the_end:73026,58,-27656
+    - Угроза союзнику @ world2_the_end:72935,60,-27600
+    - Угроза союзнику @ world2_the_end:72947,64,-27597
+    - Угроза союзнику @ world2_the_end:73034,57,-27655
+    - Угроза союзнику @ world2_the_end:72946,61,-27597
+    - Угроза союзнику @ world2_the_end:73037,50,-27585
+    - Угроза союзнику @ world2_the_end:72933,62,-27622
+    - Угроза союзнику @ world2_the_end:72978,59,-27694
+    - Угроза союзнику @ world2_the_end:72977,49,-27694
+    - Угроза союзнику @ world2_the_end:72939,61,-27631
+    - Угроза союзнику @ world2_the_end:72963,61,-27593
+    - Угроза союзнику @ world2_the_end:72949,63,-27644
+    - Угроза союзнику @ world2_the_end:72964,61,-27595
+    - Угроза союзнику @ world2_the_end:73005,50,-27697
+    - Угроза союзнику @ world2_the_end:72952,63,-27637
+    - Угроза союзнику @ world2_the_end:72957,61,-27631
+    - Угроза союзнику @ world2_the_end:72976,64,-27591
+    - Угроза союзнику @ world2_the_end:72959,63,-27632
+    - Угроза союзнику @ world2_the_end:72960,64,-27625
+    - Угроза союзнику @ world2_the_end:72977,63,-27592
+    - Угроза союзнику @ world2_the_end:72978,64,-27681
+    - Угроза союзнику @ world2_the_end:73029,58,-27672
+    - Угроза союзнику @ world2_the_end:72976,63,-27591
+    - Угроза союзнику @ world2_the_end:73011,56,-27594
+    - Угроза союзнику @ world2_the_end:72979,67,-27590
+    - Угроза союзнику @ world2_the_end:72945,63,-27644
+    - Угроза союзнику @ world2_the_end:72954,64,-27634
+    - Угроза союзнику @ world2_the_end:72952,61,-27633
+    - Угроза союзнику @ world2_the_end:72971,63,-27586
+    - Угроза союзнику @ world2_the_end:72967,62,-27576
+    - Угроза союзнику @ world2_the_end:72971,61,-27596
+    - Угроза союзнику @ world2_the_end:72942,50,-27657
+    - Угроза союзнику @ world2_the_end:72957,62,-27611
+    - Угроза союзнику @ world2_the_end:72958,62,-27645
+    - Угроза союзнику @ world2_the_end:72943,50,-27660
+    - Угроза союзнику @ world2_the_end:72972,61,-27651
+    - Угроза союзнику @ world2_the_end:72969,61,-27643
+    - Угроза союзнику @ world2_the_end:73154,61,-27960
+    - Угроза союзнику @ world2_the_end:73154,61,-27959
+    - Угроза союзнику @ world2_the_end:73153,61,-27959
+    - Угроза союзнику @ world2_the_end:73152,61,-27959
+    - Угроза союзнику @ world2_the_end:73152,61,-27960
+    - Угроза союзнику @ world2_the_end:73153,61,-27960
+    - Угроза союзнику @ world2_the_end:73151,61,-27963
+    - Угроза союзнику @ world2_the_end:73151,61,-27964
+    - Угроза союзнику @ world2_the_end:73150,61,-27965
+    - Угроза союзнику @ world2_the_end:73149,62,-27966
+    - Угроза союзнику @ world2_the_end:73149,61,-27966
+    - Угроза союзнику @ world2_the_end:73147,61,-27958
+    - Угроза союзнику @ world2_the_end:73156,62,-27960
+    - Угроза союзнику @ world2_the_end:73159,61,-27961
+    - Угроза союзнику @ world2_the_end:73158,61,-27960
+    - Угроза союзнику @ world2_the_end:73160,60,-27967
+    - Угроза союзнику @ world2_the_end:73166,60,-27966
+    - Угроза союзнику @ world2_the_end:73165,59,-27969
+    - Угроза союзнику @ world2_the_end:73165,59,-27970
+    - Угроза союзнику @ world2_the_end:73165,59,-27971
+    - Угроза союзнику @ world2_the_end:73163,59,-27973
+    - Угроза союзнику @ world2_the_end:73162,59,-27973
+    - Угроза союзнику @ world2_the_end:73142,61,-27969
+    - Угроза союзнику @ world2_the_end:73142,61,-27970
+    - Угроза союзнику @ world2_the_end:73142,62,-27972
+    - Угроза союзнику @ world2_the_end:73143,61,-27974
+    - Угроза союзнику @ world2_the_end:73141,61,-27978
+    - Угроза союзнику @ world2_the_end:73143,61,-27981
+    deaths:
+    - a95ekgvdd погиб (VOID) @ 72926,-96,-27645
+    - ooelauc2n погиб (SUFFOCATION) @ 72949,44,-27676
+    - jh1oeqyeohp погиб (SUFFOCATION) @ 72949,44,-27675
+    - r36r80wzs2 погиб (FALL) @ 73016,59,-27660
+    - 8kx3bko34 погиб (FALL) @ 73019,60,-27666
+    - yd86lg8m погиб (FALL) @ 73008,59,-27662
+    - pihiz9ssj9l погиб (FALL) @ 73007,60,-27664
+    - 5wrrhr6jtvo8 погиб (FALL) @ 73007,59,-27666
+    - 5zpzv60bwql погиб (FALL) @ 72984,57,-27686
+    - e9wtk7syuina погиб (FALL) @ 73007,57,-27685
+    - fxk0w9gef0zg погиб (FALL) @ 72946,37,-27685
+    - xlssckif9 погиб (FALL) @ 72953,38,-27693
+    - d6mqg2uzam погиб (VOID) @ 72945,-95,-27682
+    - jcga4hxo2 погиб (VOID) @ 72943,-95,-27686
+    - sw5p16shupl погиб (VOID) @ 72957,-95,-27693
+    - 8wz9moxbc погиб (VOID) @ 72947,-65,-27682
+    - 7jje20ep91tr погиб (VOID) @ 72948,-197,-27697
+    - 7blfwhavdvw погиб (VOID) @ 72954,-95,-27685
+    - zh064igctr погиб (VOID) @ 72941,-95,-27683
+    - vwukk6fwuo погиб (VOID) @ 72937,-198,-27690
+    - g8zj1erblo погиб (VOID) @ 72952,-95,-27694
+    - mjepxpzvjlfk погиб (VOID) @ 72937,-126,-27683
+    - fpv3abod8 погиб (VOID) @ 72954,-95,-27677
+    - b863p1vod погиб (VOID) @ 72967,-95,-27680
+    - 5cz6yazo1 погиб (VOID) @ 72964,-95,-27683
+    - x366pm2bvcr погиб (VOID) @ 72945,-232,-27696
+    - 8ofnfe6er8 погиб (VOID) @ 72947,-425,-27685
+    - v5rfecprznwr погиб (VOID) @ 72932,-346,-27686
+    - 7ohtmin0gf погиб (VOID) @ 72950,-346,-27685
+    - buiftvgks604 погиб (VOID) @ 72956,-95,-27684
+    - 7xin5b16 погиб (VOID) @ 72961,-95,-27689
+    - qx6kc2b7pjzb погиб (VOID) @ 72953,-347,-27691
+    - r189ukj6a погиб (VOID) @ 72942,-65,-27693
+    - y61qtq6pqk погиб (VOID) @ 72943,-345,-27695
+    - lwsubl65is погиб (VOID) @ 72927,-579,-27692
+    - b84swwd8 погиб (VOID) @ 72947,-308,-27688
+    - 72fgvlojy1 погиб (VOID) @ 72943,-581,-27679
+    - g5o9700d8 погиб (VOID) @ 72944,-65,-27688
+    - rgw7xh11 погиб (VOID) @ 72940,-66,-27694
+    - q3djni8l погиб (VOID) @ 72940,-582,-27681
+    - xfpaz11x6 погиб (VOID) @ 72945,-95,-27693
+    - f9f5qmdnt погиб (VOID) @ 72952,-65,-27684
+    - s2lueatlcxm погиб (VOID) @ 72942,-543,-27682
+    - eltjzmkgh37 погиб (VOID) @ 72946,-95,-27693
+    - gnx9sa8va8c погиб (VOID) @ 72944,-95,-27691
+    - 46z3l9hmpp погиб (VOID) @ 72936,-95,-27685
+    - f5l0x7ujjhe6 погиб (VOID) @ 72947,-95,-27693
+    - qln56vcb погиб (VOID) @ 72944,-95,-27689
+    - o3amkjimkqq погиб (VOID) @ 72930,-95,-27684
+    - cxma28xp1j погиб (VOID) @ 72953,-65,-27691
+    - xk12at927 погиб (VOID) @ 72945,-95,-27693
+    - xpppv5samoms погиб (VOID) @ 72933,-95,-27681
+    - 9xrettrj3uzt погиб (FALL) @ 72947,37,-27688
+    - y4s36ewd1xm погиб (VOID) @ 72949,-567,-27689
+    - 8sdpcbto погиб (VOID) @ 72941,-126,-27695
+    - 3vlmvoq0 погиб (VOID) @ 72953,-125,-27687
+    - bym9p3i3 погиб (VOID) @ 72941,-95,-27681
+    - y6vsbtukzecy погиб (VOID) @ 72944,-65,-27690
+    - c07356lgtuqk погиб (VOID) @ 72936,-95,-27680
+    - 7n5kvh6x погиб (VOID) @ 72946,-65,-27691
+    - h5sp9dtcg9v погиб (VOID) @ 72950,-95,-27694
+    - 7fo5ar1pno погиб (VOID) @ 72948,-95,-27691
+    - nhiqzn36bfdk погиб (VOID) @ 72937,-97,-27684
+    - tkwi1vft погиб (VOID) @ 72943,-126,-27682
+    - c3cmltj6 погиб (VOID) @ 72947,-127,-27690
+    - gzoztrskv1ni погиб (VOID) @ 72948,-126,-27689
+    - ailcit3qciw погиб (VOID) @ 72947,-96,-27689
+    - qi2pb28ggs0 погиб (VOID) @ 72935,-97,-27685
+    - r127n6ms0s погиб (VOID) @ 72947,-95,-27684
+    - qfwmzj9ef погиб (VOID) @ 72937,-95,-27681
+    - qrn4ent8 погиб (VOID) @ 72946,-95,-27683
+    - 80a2izvd5 погиб (VOID) @ 72950,-95,-27686
+    - rx2ad4umxp3e погиб (VOID) @ 72945,-65,-27685
+    - 5ojibuu4ot4 погиб (VOID) @ 72947,-127,-27695
+    - frbivky81ktu погиб (VOID) @ 72948,-95,-27689
+    - pgdbly12wu7g погиб (VOID) @ 72948,-97,-27689
+    - knm6ibvm погиб (VOID) @ 72945,-95,-27682
+    - e105hxhp840 погиб (VOID) @ 72942,-95,-27692
+    - gmush05556 погиб (VOID) @ 72939,-65,-27683
+    - v6djh9cbclp погиб (VOID) @ 72943,-95,-27682
+    - nl111rohs погиб (VOID) @ 72948,-95,-27693
+    - 76k0sq3pulju погиб (VOID) @ 72934,-95,-27683
+    - l0u1ecq0i погиб (VOID) @ 72949,-557,-27743
+    - rtciz608m4b погиб (VOID) @ 72921,-570,-27753
+    - dmk5d3kr погиб (VOID) @ 72947,-596,-27761
+    - ebs2ddoezh погиб (VOID) @ 72956,-126,-27727
+    - jb6xe7998al9 погиб (VOID) @ 72951,-126,-27727
+    - lsnar6y6 погиб (VOID) @ 72945,-96,-27718
+    - ly8imsihubuk погиб (VOID) @ 72943,-97,-27690
+    - 6mz5224wvm погиб (VOID) @ 72942,-67,-27687
+    - qdew3n3mnn4 погиб (VOID) @ 72941,-97,-27689
+    - 6tdratbvjoe погиб (VOID) @ 72826,-97,-27647
+    - 3hs24lgp погиб (VOID) @ 72874,-509,-27637
+    - yc9h7fmkd6b погиб (VOID) @ 72873,-509,-27635
+    - 7qedorte погиб (VOID) @ 72887,-546,-27639
+    - ljyocz5qf погиб (VOID) @ 72928,-1053,-27670
+    - traf883fqb погиб (ENTITY_EXPLOSION) @ 72831,59,-27705
+    - 359787xi погиб (ENTITY_EXPLOSION) @ 72831,59,-27707
+    - 0lcohc9aixb погиб (ENTITY_EXPLOSION) @ 72830,59,-27710
+    - urfwx95cz3g погиб (ENTITY_EXPLOSION) @ 72831,59,-27708
+    - op9fxma1ip погиб (ENTITY_EXPLOSION) @ 72829,59,-27708
+    - palxhrsm6iv погиб (ENTITY_EXPLOSION) @ 72830,59,-27706
+    - squ4fqg6fwtr погиб (ENTITY_EXPLOSION) @ 72829,59,-27706
+    - mz31lwv7lhyo погиб (ENTITY_EXPLOSION) @ 72830,59,-27710
+    - ztocgi8p погиб (ENTITY_EXPLOSION) @ 72830,59,-27704
+    - bdfoaaq15 погиб (ENTITY_EXPLOSION) @ 72828,59,-27710
+    - 9y3n3brsylf погиб (ENTITY_EXPLOSION) @ 72830,59,-27706
+    - swosb6k353n погиб (ENTITY_EXPLOSION) @ 72830,59,-27710
+    - oxmiqd43 погиб (ENTITY_EXPLOSION) @ 72829,59,-27708
+    - 1iumz4okajl погиб (ENTITY_EXPLOSION) @ 72830,59,-27706
+    - pfu28shyr погиб (ENTITY_EXPLOSION) @ 72833,59,-27703
+    - mf12ac6f погиб (ENTITY_EXPLOSION) @ 72830,58,-27713
+    - taz9q7oot погиб (ENTITY_EXPLOSION) @ 72830,58,-27713
+    - 9vddjsl3ptjd погиб (ENTITY_EXPLOSION) @ 72830,58,-27713
+    - qm1hictyme погиб (ENTITY_EXPLOSION) @ 72830,59,-27713
+    - pr84hpvn9 погиб (ENTITY_EXPLOSION) @ 72831,59,-27713
+    - dleau8nj8i0 погиб (ENTITY_EXPLOSION) @ 72829,59,-27712
+    - cubxjvsl3 погиб (ENTITY_EXPLOSION) @ 72828,59,-27710
+    - 3yop62ames погиб (ENTITY_EXPLOSION) @ 72828,58,-27712
+    - 3vct84e1bhu0 погиб (ENTITY_EXPLOSION) @ 72829,59,-27711
+    - vnlxlvqbpu9s погиб (ENTITY_EXPLOSION) @ 72828,59,-27709
+    - 1tuz4s4kee погиб (ENTITY_EXPLOSION) @ 72828,59,-27708
+    - pkuw8aplk6 погиб (ENTITY_EXPLOSION) @ 72828,59,-27709
+    - mk90iy6yota погиб (ENTITY_EXPLOSION) @ 72832,59,-27711
+    - 9u7qrd3y погиб (ENTITY_EXPLOSION) @ 72826,57,-27691
+    - a9l5tniw4nyh погиб (ENTITY_EXPLOSION) @ 72827,58,-27691
+    - drqm6bw5sx погиб (ENTITY_EXPLOSION) @ 72829,57,-27688
+    - jdoree3j погиб (ENTITY_EXPLOSION) @ 72826,57,-27689
+    - y6lot9q938k погиб (ENTITY_EXPLOSION) @ 72826,57,-27690
+    - ks6yz973 погиб (FALL) @ 72824,57,-27695
+    - kouh98uf погиб (SUFFOCATION) @ 72828,44,-27694
+    - lkgp5u9yoz погиб (ENTITY_EXPLOSION) @ 72825,59,-27703
+    - btgz6y1s погиб (SUFFOCATION) @ 72832,44,-27694
+    - m594adxs погиб (ENTITY_EXPLOSION) @ 72835,58,-27715
+    - 7kdlrjafr43 погиб (ENTITY_EXPLOSION) @ 72834,58,-27715
+    - eag4tsxm погиб (ENTITY_EXPLOSION) @ 72841,58,-27721
+    - hb1c7jm6 погиб (ENTITY_EXPLOSION) @ 72843,58,-27717
+    - dzpnn89e4tpn погиб (ENTITY_EXPLOSION) @ 72834,58,-27715
+    - 7pwc5xnnx2d погиб (ENTITY_EXPLOSION) @ 72839,58,-27718
+    - hbkyfvmoeu погиб (ENTITY_EXPLOSION) @ 72838,58,-27716
+    - z7wepgqsyx3 погиб (ENTITY_EXPLOSION) @ 72843,58,-27721
+    - 9er6x98iwcq погиб (ENTITY_EXPLOSION) @ 72841,58,-27721
+    - 0itqpdk61je погиб (ENTITY_EXPLOSION) @ 72839,63,-27725
+    - 9nowypix погиб (ENTITY_EXPLOSION) @ 72849,58,-27713
+    - kpymafjm3md погиб (ENTITY_EXPLOSION) @ 72830,58,-27712
+    - fq3bztl1f погиб (ENTITY_EXPLOSION) @ 72839,59,-27709
+    - 67tx7j7k5 погиб (ENTITY_EXPLOSION) @ 72837,57,-27710
+    - 4imp3zcme погиб (ENTITY_EXPLOSION) @ 72850,62,-27706
+    - hfxqxvbr2a погиб (SUFFOCATION) @ 72829,44,-27694
+    - bic1owb24l погиб (ENTITY_EXPLOSION) @ 72822,59,-27703
