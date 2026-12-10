@@ -1,3 +1,8 @@
+
+
+
+Значок JAVA
+ChaosNullPlugin_fixed
 package gg.chaossmp.chaosnull;
 
 import org.bukkit.Effect;
@@ -413,10 +418,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
         }
 
-        int configuredMax = getConfig().getInt("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
-        maxBotsPerSpawn = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredMax));
-        int configuredTotalMax = getConfig().getInt("bot-config.max-total-bots", DEFAULT_MAX_TOTAL_BOTS);
-        maxTotalBots = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredTotalMax));
+        getConfig().set("bot-config.max-bots", ABSOLUTE_MAX_BOTS);
+        getConfig().set("bot-config.max-total-bots", ABSOLUTE_MAX_BOTS);
+        maxBotsPerSpawn = ABSOLUTE_MAX_BOTS;
+        maxTotalBots = ABSOLUTE_MAX_BOTS;
         goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 32));
         cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 24));
         xpBottlesPerBot = Math.max(0, getConfig().getInt("bot-config.xp-bottles-per-bot", 64));
@@ -600,7 +605,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         groupInvisibility.put(norm, enabled);
         for (Map.Entry<String, String> entry : userGroups.entrySet()) {
             if (norm.equals(entry.getValue())) {
-                Player target = Bukkit.getPlayerExact(entry.getKey());
+                Player target = findOnlinePlayerIgnoreCase(entry.getKey());
                 if (target != null && target.isOnline()) {
                     if (enabled && !isStrictLeaderPlayer(target)) {
                         ensureInfiniteInvisibility(target);
@@ -973,6 +978,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private void holdItemForAction(Zombie bot, NullBot data, ItemStack itemToHold, long durationMs, long now) {
         if (bot.getEquipment() == null || itemToHold == null || itemToHold.getType().isAir()) return;
+        if (data.eatingApple || data.chargingBow) return;
         if (!data.holdingTemporaryItem) {
             data.savedBeforeActionItem = cloneOrNull(bot.getEquipment().getItemInMainHand());
             data.holdingTemporaryItem = true;
@@ -1096,7 +1102,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         int killedCount = 0;
         for (String memberLower : nullMembers) {
-            Player member = Bukkit.getPlayerExact(memberLower);
+            Player member = findOnlinePlayerIgnoreCase(memberLower);
             if (member != null && member.isOnline() && !member.isDead() && !member.getUniqueId().equals(player.getUniqueId())) {
                 sendMsg(member, "totem-triggered-victim", "{leader}", player.getName());
                 member.setHealth(0.0);
@@ -1192,7 +1198,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private UUID resolveOwnerForAlly() {
         if (hasLeader()) {
-            Player leader = Bukkit.getPlayerExact(leaderName);
+            Player leader = findOnlinePlayerIgnoreCase(leaderName);
             if (leader != null) return leader.getUniqueId();
         }
         return activeBots.values().stream().map(b -> b.ownerId).findFirst().orElse(null);
@@ -1314,14 +1320,26 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
+    private Player findOnlinePlayerIgnoreCase(String name) {
+        if (name == null || name.isBlank()) return null;
+        Player exact = Bukkit.getPlayerExact(name);
+        if (exact != null) return exact;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.getName().equalsIgnoreCase(name)) return p;
+        }
+        return null;
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerChat(AsyncPlayerChatEvent event) {
-        if (activeBots.isEmpty()) return;
         Player speaker = event.getPlayer();
-        if (!isStrictLeaderPlayer(speaker)) return;
         String message = event.getMessage();
         if (message == null || message.isBlank()) return;
-        Bukkit.getScheduler().runTask(this, () -> leaderCommandProcessor.processLeaderChat(speaker, message));
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (activeBots.isEmpty()) return;
+            if (!isStrictLeaderPlayer(speaker)) return;
+            leaderCommandProcessor.processLeaderChat(speaker, message);
+        });
     }
 
     private Integer extractRequestedRows(String clause) {
@@ -1534,7 +1552,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 sendMsg(sender, "usage");
                 return true;
             }
-            Player oldLeaderPlayer = hasLeader() ? Bukkit.getPlayerExact(leaderName) : null;
+            Player oldLeaderPlayer = hasLeader() ? findOnlinePlayerIgnoreCase(leaderName) : null;
             String newLeader = args[1].trim();
             if (newLeader.equalsIgnoreCase("clear") || newLeader.equalsIgnoreCase("none")) {
                 leaderName = "";
@@ -1550,7 +1568,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (oldLeaderPlayer != null && oldLeaderPlayer.isOnline()) {
                 syncPlayerInvisibility(oldLeaderPlayer);
             }
-            Player newLeaderPlayer = Bukkit.getPlayerExact(leaderName);
+            Player newLeaderPlayer = findOnlinePlayerIgnoreCase(leaderName);
             if (newLeaderPlayer != null && newLeaderPlayer.isOnline()) {
                 syncPlayerInvisibility(newLeaderPlayer);
                 commanderSystem.onLeaderReturned(newLeaderPlayer);
@@ -1652,7 +1670,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 nullMembers.add(targetLower);
                 userGroups.put(targetLower, groupName);
                 saveData();
-                Player onlineTarget = Bukkit.getPlayerExact(targetName);
+                Player onlineTarget = findOnlinePlayerIgnoreCase(targetName);
                 if (onlineTarget != null) syncPlayerInvisibility(onlineTarget);
                 sendMsg(sender, "group-user-set", "{player}", targetName, "{group}", groupName);
             }
@@ -1668,7 +1686,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     return true;
                 }
                 saveData();
-                Player onlineTarget = Bukkit.getPlayerExact(targetName);
+                Player onlineTarget = findOnlinePlayerIgnoreCase(targetName);
                 if (onlineTarget != null) syncPlayerInvisibility(onlineTarget);
                 sendMsg(sender, "added", "{player}", targetName);
             }
@@ -1686,13 +1704,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 userGroups.remove(lower);
                 getConfig().set("user-groups." + lower, null);
                 saveData();
-                Player onlineTarget = Bukkit.getPlayerExact(targetName);
+                Player onlineTarget = findOnlinePlayerIgnoreCase(targetName);
                 if (onlineTarget != null) clearInvisibility(onlineTarget);
                 sendMsg(sender, "removed", "{player}", targetName);
             }
             case "tp" -> {
                 String targetName = args.length >= 2 ? args[1] : sender.getName();
-                Player anchor = Bukkit.getPlayerExact(targetName);
+                Player anchor = findOnlinePlayerIgnoreCase(targetName);
                 if (anchor == null || !anchor.isOnline()) {
                     sendMsg(sender, "tp-target-offline", "{target}", targetName);
                     return true;
@@ -1700,7 +1718,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 Location dest = anchor.getLocation();
                 int count = 0;
                 for (String memberLower : nullMembers) {
-                    Player member = Bukkit.getPlayerExact(memberLower);
+                    Player member = findOnlinePlayerIgnoreCase(memberLower);
                     if (member != null && member.isOnline() && !member.getUniqueId().equals(anchor.getUniqueId())) {
                         member.teleport(dest);
                         sendMsg(member, "tp-summoned", "{target}", anchor.getName());
@@ -1729,7 +1747,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 String joined = nullMembers.stream()
                         .sorted()
                         .map(name -> {
-                            Player p = Bukkit.getPlayerExact(name);
+                            Player p = findOnlinePlayerIgnoreCase(name);
                             String groupTag = userGroups.containsKey(name) ? " <gray>[" + userGroups.get(name) + "]" : "";
                             if (p != null && p.isOnline()) return "<green>" + p.getName() + groupTag + "<white>";
                             return "<gray>" + name + groupTag + "<white>";
@@ -1889,7 +1907,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     sendBotDirect(leader, "<red>Укажите целое число ботов от <white>0 <red>до <white>10000<red>.");
                     return true;
                 }
-                int effectiveMax = Math.min(maxBotsPerSpawn, ABSOLUTE_MAX_BOTS);
+                int effectiveMax = ABSOLUTE_MAX_BOTS;
                 if (count < MIN_BOTS || count > effectiveMax) {
                     sendBotDirect(leader, "<red>Количество должно быть от <white>" + MIN_BOTS + " <red>до <white>" + effectiveMax);
                     return true;
@@ -2295,7 +2313,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (slotOrAction.equals("add") && args.length >= 4) {
             try {
                 int count = Integer.parseInt(args[3]);
-                int effectiveMax = Math.min(maxBotsPerSpawn, ABSOLUTE_MAX_BOTS);
+                int effectiveMax = ABSOLUTE_MAX_BOTS;
                 if (count < 1 || count > effectiveMax) {
                     sendBotDirect(leader, "<red>Количество должно быть от <white>1 <red>до <white>" + effectiveMax);
                     return true;
@@ -2584,7 +2602,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int existingCount = getActiveUnstoppedBotsByOwner(leader.getUniqueId()).size();
         int spawnedCount = 0;
 
-        int effectiveTotalCap = Math.min(ABSOLUTE_MAX_BOTS, Math.max(maxTotalBots, ABSOLUTE_MAX_BOTS));
+        int effectiveTotalCap = ABSOLUTE_MAX_BOTS;
         int freeSlots = Math.max(0, effectiveTotalCap - activeBots.size());
         if (count > freeSlots) {
             sendBotDirect(leader, "<yellow>Общий лимит ботов: <white>" + effectiveTotalCap
@@ -3075,7 +3093,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.eatingApple = true;
             data.appleEatStartMs = now;
             data.lastAppleEffectMs = 0L;
-            data.previousMainHand = cloneOrNull(bot.getEquipment() != null ? bot.getEquipment().getItemInMainHand() : null);
+            if (data.holdingTemporaryItem && data.savedBeforeActionItem != null) {
+                data.previousMainHand = cloneOrNull(data.savedBeforeActionItem);
+                data.holdingTemporaryItem = false;
+                data.savedBeforeActionItem = null;
+                data.holdRevertAtMs = 0L;
+            } else {
+                data.previousMainHand = cloneOrNull(bot.getEquipment() != null ? bot.getEquipment().getItemInMainHand() : null);
+            }
         }
         if (bot.getEquipment() != null) {
             bot.getEquipment().setItemInMainHand(new ItemStack(Material.GOLDEN_APPLE, 1));
@@ -3145,7 +3170,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private void placeEndStoneUnderBotToStepUp(Zombie bot, NullBot data, long now) {
         if (data.endStones <= 0) return;
         Block currentBlock = bot.getLocation().getBlock();
-        if (currentBlock.getType().isAir() && botMayChange(bot, currentBlock, Material.END_STONE)) {
+        Block headDest = currentBlock.getRelative(0, 1, 0);
+        Block aboveHeadDest = currentBlock.getRelative(0, 2, 0);
+        if (currentBlock.getType().isAir()
+                && headDest.isPassable()
+                && aboveHeadDest.isPassable()
+                && botMayChange(bot, currentBlock, Material.END_STONE)) {
             data.endStones--;
             data.lastEndStoneMs = now;
             holdMaterialForAction(bot, data, Material.END_STONE, 800L, now);
@@ -3199,8 +3229,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (data.placedCobwebLoc != null && now >= data.cobwebExpireMs) {
             World world = data.placedCobwebLoc.getWorld();
             if (world != null) {
-                Block block = world.getBlockAt(data.placedCobwebLoc);
-                if (block.getType() == Material.COBWEB) block.setType(Material.AIR);
+                int cx = data.placedCobwebLoc.getBlockX() >> 4;
+                int cz = data.placedCobwebLoc.getBlockZ() >> 4;
+                if (world.isChunkLoaded(cx, cz)) {
+                    Block block = world.getBlockAt(data.placedCobwebLoc);
+                    if (block.getType() == Material.COBWEB) block.setType(Material.AIR);
+                }
             }
             data.placedCobwebLoc = null;
         }
@@ -4491,7 +4525,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         void tickCommander(long now) {
             if (leaderDead && hasLeader()) {
-                Player leader = Bukkit.getPlayerExact(leaderName);
+                Player leader = findOnlinePlayerIgnoreCase(leaderName);
                 if (leader != null && leader.isOnline() && !leader.isDead()) {
                     onLeaderReturned(leader);
                 }
@@ -5352,7 +5386,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         void startBowCharging(Zombie bot, LivingEntity target, NullBot data, long now, boolean crowdVolley) {
-            if (data.bows <= 0 || data.arrows <= 0 || data.chargingBow) return;
+            if (data.bows <= 0 || data.arrows <= 0 || data.chargingBow || data.eatingApple) return;
             if (!canSee(bot, target)) return;
             data.chargingBow = true;
             data.bowChargeStartMs = now;
@@ -6635,3 +6669,4 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         return Collections.emptyList();
     }
 }
+Аналіз
