@@ -3,19 +3,6 @@ leader: Infernus
 
 # Список игроков во фракции NULL (сохраняется автоматически)
 members:
-- alinex
-- bogdan2400
-- eggchan
-- giplerik
-- infernus
-- judelow
-- kurorei
-- low
-- overlord_9029
-- pio_n4k
-- swizzy012
-- verderi
-
 # Настройки и шаблоны экипировки ботов NULL (сохраняются автоматически через /chaosnull bot ...)
 bot-config:
   min-bots: 0
