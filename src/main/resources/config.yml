@@ -1376,3 +1376,40 @@ memory:
     - 4imp3zcme погиб (ENTITY_EXPLOSION) @ 72850,62,-27706
     - hfxqxvbr2a погиб (SUFFOCATION) @ 72829,44,-27694
     - bic1owb24l погиб (ENTITY_EXPLOSION) @ 72822,59,-27703
+    # Экономика NULL
+economy:
+  # Стартовый баланс новых игроков
+  starting-balance: 0
+
+  # Максимальный баланс
+  max-balance: 2000000000
+
+  # Награды
+  rewards:
+    # За выполнение задания
+    task-complete: 5
+
+    # За уничтожение бота NULL
+    bot-kill: 2
+
+# Настройки NULL Rod
+null-rod:
+  enabled: true
+
+  # Перезарядка в миллисекундах
+  cooldown-ms: 60000
+
+  # Количество создаваемых ботов
+  bot-count: 50
+
+  # Количество падающих эндер-жемчугов
+  ender-pearl-count: 24
+
+  # Размер одной партии появления ботов
+  spawn-batch-size: 4
+
+  # Задержка между партиями (тики)
+  spawn-batch-delay-ticks: 5
+
+  # Длительность грозы (тики)
+  weather-duration-ticks: 240
