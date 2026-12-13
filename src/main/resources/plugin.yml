@@ -1,5 +1,5 @@
 name: ChaosNull
-version: 1.0.0
+version: 1.1.0
 main: gg.chaossmp.chaosnull.ChaosNullPlugin
 api-version: '1.21'
 author: Infernus
@@ -7,12 +7,72 @@ description: Фракция и бойцы NULL для Chaos SMP (LeafMC 1.21.11)
 
 commands:
   chaosnull:
-    description: Главная команда управления фракцией и ботами NULL
-    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot>
+    description: Главная команда управления фракцией, экономикой и ботами NULL
+    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot|rod|info|reload|debug|stats|save|backup|faction|squad|balance|economy|user>
     aliases: [cnull, nullfaction]
     permission: chaosnull.use
 
 permissions:
   chaosnull.use:
-    description: Доступ к командам фракции NULL
+    description: Базовый доступ к командам фракции NULL
     default: true
+  chaosnull.admin:
+    description: Полный административный доступ ко всем функциям ChaosNull
+    default: op
+    children:
+      chaosnull.rod: true
+      chaosnull.info: true
+      chaosnull.reload: true
+      chaosnull.debug: true
+      chaosnull.stats: true
+      chaosnull.save: true
+      chaosnull.backup: true
+      chaosnull.faction: true
+      chaosnull.economy.balance: true
+      chaosnull.economy.top: true
+      chaosnull.economy.admin: true
+      chaosnull.economy.history: true
+      chaosnull.shulker: true
+      chaosnull.user: true
+  chaosnull.rod:
+    description: Выдача и управление Null Rod
+    default: op
+  chaosnull.info:
+    description: Просмотр информации о фракции NULL
+    default: true
+  chaosnull.reload:
+    description: Перезагрузка конфигурации ChaosNull
+    default: op
+  chaosnull.debug:
+    description: Просмотр диагностической информации ChaosNull
+    default: op
+  chaosnull.stats:
+    description: Просмотр статистики фракции и ботов
+    default: op
+  chaosnull.save:
+    description: Принудительное сохранение данных ChaosNull
+    default: op
+  chaosnull.backup:
+    description: Создание резервной копии данных ChaosNull
+    default: op
+  chaosnull.faction:
+    description: Управление информацией фракции NULL
+    default: op
+  chaosnull.economy.balance:
+    description: Просмотр баланса Null Essence
+    default: true
+  chaosnull.economy.top:
+    description: Просмотр рейтинга по Null Essence
+    default: true
+  chaosnull.economy.admin:
+    description: Выдача и списание Null Essence администратором
+    default: op
+  chaosnull.economy.history:
+    description: Просмотр истории транзакций Null Essence
+    default: op
+  chaosnull.shulker:
+    description: Управление шалкерами фракции и групп
+    default: op
+  chaosnull.user:
+    description: Управление невидимостью и скинами игроков
+    default: op
