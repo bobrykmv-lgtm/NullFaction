@@ -256,6 +256,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final ReconSystem reconSystem = new ReconSystem();
     private final CommanderSystem commanderSystem = new CommanderSystem();
     private final NullBotBrain nullBotBrain = new NullBotBrain();
+    private final NullCitySystem nullCitySystem = new NullCitySystem();
 
     private ItemStack[] savedBotArmor = new ItemStack[4];
     private ItemStack savedBotSword = null;
@@ -1437,6 +1438,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!isStrictLeaderPlayer(speaker)) return;
         String message = event.getMessage();
         if (message == null || message.isBlank()) return;
+        String lower = message.toLowerCase(Locale.ROOT).replace('ё', 'е');
+        if (lower.contains("принять") || lower.contains("принять план") || lower.contains("одобряю")
+                || lower.contains("отказать") || lower.contains("отклоняю")) {
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (nullCitySystem.handleLeaderDecision(speaker, lower)) return;
+                leaderCommandProcessor.processLeaderChat(speaker, message);
+            });
+            return;
+        }
+        if ((lower.contains("город") || lower.contains("поселение") || lower.contains("городок"))
+                && (lower.contains("постро") || lower.contains("стро") || lower.contains("созда") || lower.contains("начина"))) {
+            Bukkit.getScheduler().runTask(this, () -> nullCitySystem.start(speaker));
+            return;
+        }
         Bukkit.getScheduler().runTask(this, () -> leaderCommandProcessor.processLeaderChat(speaker, message));
     }
 
@@ -3338,6 +3353,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
 
                 Player owner = Bukkit.getPlayer(data.ownerId);
+                if (nullCitySystem.tickBot(bot, data, now)) continue;
                 nullBotBrain.tickBot(bot, owner, data, now);
             } catch (Throwable t) {
                 getLogger().warning("Ошибка в tickBots для бота " + botId + ": " + t.getMessage());
@@ -6217,6 +6233,226 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (slot < b + r) return Profession.RAIDERS;
             if (slot < b + r + g) return Profession.GATHERERS;
             return Profession.FIGHTERS;
+        }
+    }
+
+    /**
+     * Координация строительства города. Каждый бот обследует отдельную точку,
+     * формирует собственное предложение; после общего обсуждения план показывается лидеру.
+     * Строительство начинается только после явного одобрения лидера.
+     */
+    private final class NullCitySystem {
+        private enum Phase { IDLE, SURVEY, DISCUSSION, WAITING_APPROVAL, BUILDING }
+        private Phase phase = Phase.IDLE;
+        private Location center;
+        private UUID leaderId;
+        private long startedAt;
+        private long phaseEndsAt;
+        private final Map<UUID, Location> surveyPoints = new LinkedHashMap<>();
+        private final Map<UUID, String> proposals = new LinkedHashMap<>();
+        private final Set<UUID> arrived = new HashSet<>();
+        private final Map<UUID, String> assignments = new LinkedHashMap<>();
+        private boolean reportSent;
+
+        void start(Player leader) {
+            if (!isStrictLeaderPlayer(leader)) {
+                leader.sendMessage(Component.text("Только лидер NULL может начать планирование города.", NamedTextColor.RED));
+                return;
+            }
+            if (activeBots.isEmpty()) {
+                leader.sendMessage(Component.text("Нет активных нуллов для строительства города.", NamedTextColor.RED));
+                return;
+            }
+            if (phase != Phase.IDLE && phase != Phase.BUILDING) {
+                leader.sendMessage(Component.text("Планирование города уже выполняется.", NamedTextColor.YELLOW));
+                return;
+            }
+            center = leader.getLocation().getBlock().getLocation().add(0.5, 0, 0.5);
+            leaderId = leader.getUniqueId();
+            startedAt = System.currentTimeMillis();
+            phaseEndsAt = startedAt + 45_000L;
+            surveyPoints.clear(); proposals.clear(); arrived.clear(); assignments.clear();
+            reportSent = false;
+            phase = Phase.SURVEY;
+
+            int index = 0;
+            for (Map.Entry<UUID, NullBot> entry : activeBots.entrySet()) {
+                NullBot data = entry.getValue();
+                Entity raw = Bukkit.getEntity(entry.getKey());
+                if (!(raw instanceof Zombie bot) || !bot.isValid() || bot.isDead()) continue;
+                // Распределяем всех ботов по кольцам, а не собираем в одной точке.
+                double angle = (Math.PI * 2.0 * index) / Math.max(1, activeBots.size()) + (index % 3) * 0.19;
+                double radius = 14.0 + (index % 4) * 7.0;
+                double x = center.getX() + Math.cos(angle) * radius;
+                double z = center.getZ() + Math.sin(angle) * radius;
+                double y = resolveGroundY(center.getWorld(), x, z, center.getY());
+                Location point = new Location(center.getWorld(), x, y, z);
+                surveyPoints.put(entry.getKey(), point);
+                data.activeCivilTask = null;
+                data.freeMode = false;
+                data.wanderTarget = point.clone();
+                data.wanderDeadlineMs = phaseEndsAt + 30_000L;
+                bot.setAI(true);
+                index++;
+            }
+            leader.sendMessage(Component.text("[NULL CITY] Разведка началась. Все нулловцы разошлись по отдельным секторам и готовят собственные варианты города.", NamedTextColor.GOLD));
+            leader.sendMessage(Component.text("Этап 1/3: обследование территории. Этап 2/3: обсуждение планов. После этого я отправлю общий проект на утверждение.", NamedTextColor.GRAY));
+        }
+
+        boolean tickBot(Zombie bot, NullBot data, long now) {
+            if (phase == Phase.IDLE || phase == Phase.BUILDING || center == null || !center.getWorld().equals(bot.getWorld())) return false;
+            Location point = surveyPoints.get(data.botId);
+            if (point == null) return false;
+            if (phase == Phase.SURVEY) {
+                if (bot.getLocation().distanceSquared(point) > 4.0) {
+                    bot.setAI(true);
+                    moveBotToward(bot, point, 0.25);
+                } else {
+                    arrived.add(data.botId);
+                    if (!proposals.containsKey(data.botId)) {
+                        proposals.put(data.botId, createProposal(data, point));
+                        data.recordAction("Обследовал сектор для города NULL");
+                    }
+                    // Бот остается на своей отдельной точке и не возвращается к лидеру.
+                    stopHorizontalVelocity(bot);
+                }
+                if (now >= phaseEndsAt || arrived.size() >= surveyPoints.size()) beginDiscussion(now);
+                return true;
+            }
+            if (phase == Phase.DISCUSSION || phase == Phase.WAITING_APPROVAL) {
+                stopHorizontalVelocity(bot);
+                if (phase == Phase.DISCUSSION && now >= phaseEndsAt) publishPlan();
+                return true;
+            }
+            return false;
+        }
+
+        private String createProposal(NullBot data, Location point) {
+            String[] ideas = {
+                    "центральная площадь и ратуша в центре, жилье кольцом вокруг",
+                    "защитные стены с четырьмя воротами и казармы у периметра",
+                    "торговая улица, склады и мастерские рядом с центральной дорогой",
+                    "жилые кварталы небольшими группами с внутренними дворами",
+                    "фермы и ресурсная зона за жилыми кварталами",
+                    "широкие дороги с освещением и отдельная площадь собраний"
+            };
+            int pick = Math.floorMod(data.spawnOrder * 7 + data.personaName.hashCode(), ideas.length);
+            return ideas[pick] + " (сектор X=" + point.getBlockX() + ", Z=" + point.getBlockZ() + ")";
+        }
+
+        private void beginDiscussion(long now) {
+            if (phase != Phase.SURVEY) return;
+            phase = Phase.DISCUSSION;
+            phaseEndsAt = now + 18_000L;
+            Player leader = Bukkit.getPlayer(leaderId);
+            if (leader != null) leader.sendMessage(Component.text("[NULL CITY] Разведка завершена: " + proposals.size() + "/" + surveyPoints.size() + " нулловцев представили свои варианты. Началось внутреннее обсуждение.", NamedTextColor.LIGHT_PURPLE));
+        }
+
+        private void publishPlan() {
+            if (phase != Phase.DISCUSSION || reportSent) return;
+            reportSent = true;
+            phase = Phase.WAITING_APPROVAL;
+            Player leader = Bukkit.getPlayer(leaderId);
+            if (leader == null || !leader.isOnline()) return;
+            leader.sendMessage(Component.text("========== NULL CITY: ОБЩИЙ ПРОЕКТ ==========", NamedTextColor.GOLD));
+            leader.sendMessage(Component.text("Участников: " + proposals.size() + " | Секторов: " + surveyPoints.size(), NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("Нулловцы сравнили предложения и сформировали единый проект:", NamedTextColor.YELLOW));
+            leader.sendMessage(Component.text("1. Центральная площадь и ратуша", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("2. Жилые кварталы, разделенные дорогами", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("3. Мастерские и складской район", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("4. Фермы и ресурсная зона за жильем", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("5. Внешняя стена, ворота и оборонительные позиции", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("6. Освещенные дороги и общая площадь", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("Сводка обсуждения:", NamedTextColor.AQUA));
+            String[] themes = {"центральная площадь", "защитные стены", "торговая улица", "жилые кварталы", "фермы", "широкие дороги"};
+            for (String theme : themes) {
+                long votes = proposals.values().stream().filter(value -> value.startsWith(theme)).count();
+                leader.sendMessage(Component.text("• " + theme + ": " + votes + " предложений", NamedTextColor.GRAY));
+            }
+            leader.sendMessage(Component.text("План ожидает твоего решения. Напиши в чат: ПРИНЯТЬ ПЛАН или ОТКАЗАТЬ.", NamedTextColor.GREEN));
+        }
+
+        boolean handleLeaderDecision(Player player, String lower) {
+            if (!player.getUniqueId().equals(leaderId) || phase != Phase.WAITING_APPROVAL) return false;
+            if (lower.contains("отказать") || lower.contains("отклоняю")) {
+                phase = Phase.IDLE;
+                clearAssignments();
+                player.sendMessage(Component.text("[NULL CITY] Проект отклонен. Нулловцы остановили подготовку.", NamedTextColor.RED));
+                return true;
+            }
+            if (lower.contains("принять") || lower.contains("одобряю")) {
+                approvePlan(player);
+                return true;
+            }
+            return false;
+        }
+
+        private void approvePlan(Player leader) {
+            phase = Phase.BUILDING;
+            int assigned = 0;
+            int index = 0;
+            for (Map.Entry<UUID, NullBot> entry : activeBots.entrySet()) {
+                NullBot data = entry.getValue();
+                Entity raw = Bukkit.getEntity(entry.getKey());
+                if (!(raw instanceof Zombie bot) || !bot.isValid() || bot.isDead()) continue;
+                String zone = switch (index % 6) {
+                    case 0 -> "центральная площадь";
+                    case 1 -> "жилой квартал";
+                    case 2 -> "дороги";
+                    case 3 -> "мастерские и склады";
+                    case 4 -> "фермы";
+                    default -> "оборонительный периметр";
+                };
+                assignments.put(data.botId, zone);
+                data.temporaryProfession = Profession.BUILDERS;
+                data.freeMode = false;
+                data.activeCivilTask = createCityTask(bot, data, index, zone);
+                data.recordAction("Получил городской участок: " + zone);
+                bot.setAI(true);
+                assigned++;
+                index++;
+            }
+            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. Участки распределены между " + assigned + " нулловцами. Они начинают строить раздельно.", NamedTextColor.GREEN));
+            leader.sendMessage(Component.text("Важно: для реального строительства каждому боту нужны блоки в его рюкзаке. Если материалов не хватит, бот остановит свой участок, а не создаст блоки из воздуха.", NamedTextColor.GRAY));
+        }
+
+        private CivilTask createCityTask(Zombie bot, NullBot data, int index, String zone) {
+            List<Location> spots = new ArrayList<>();
+            double angle = index * 2.399963229728653;
+            double radius = 8.0 + Math.sqrt(index) * 4.5;
+            Location origin = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            World world = center.getWorld();
+            // Небольшой отдельный домик: два слоя стен по периметру 4x4 и крыша.
+            for (int layer = 0; layer < 2; layer++) {
+                for (int x = 0; x < 4; x++) {
+                    for (int z = 0; z < 4; z++) {
+                        if (x != 0 && x != 3 && z != 0 && z != 3) continue;
+                        double bx = origin.getX() + x - 1.5;
+                        double bz = origin.getZ() + z - 1.5;
+                        int y = (int) Math.floor(resolveGroundY(world, bx, bz, center.getY())) + layer;
+                        spots.add(new Location(world, bx, y, bz));
+                    }
+                }
+            }
+            for (int x = 0; x < 4; x++) {
+                for (int z = 0; z < 4; z++) {
+                    double bx = origin.getX() + x - 1.5;
+                    double bz = origin.getZ() + z - 1.5;
+                    int y = (int) Math.floor(resolveGroundY(world, bx, bz, center.getY())) + 2;
+                    spots.add(new Location(world, bx, y, bz));
+                }
+            }
+            int count = spots.size();
+            CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null, count, spots);
+            return task;
+        }
+
+        private void clearAssignments() {
+            for (NullBot data : activeBots.values()) {
+                if (data.activeCivilTask != null && data.activeCivilTask.leaderDirected) data.activeCivilTask = null;
+                data.temporaryProfession = null;
+                data.wanderTarget = null;
+            }
         }
     }
 
