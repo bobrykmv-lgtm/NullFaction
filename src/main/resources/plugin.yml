@@ -8,7 +8,7 @@ description: Фракция и бойцы NULL для Chaos SMP (LeafMC 1.21.11)
 commands:
   chaosnull:
     description: Главная команда управления фракцией, экономикой и ботами NULL
-    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot|rod|info|reload|debug|stats|save|backup|faction|squad|balance|economy|user>
+    usage: /chaosnull <add|off|tp|totem|list|leader|creategroup|deletegroup|group|shulker|bot|rod|info|reload|debug|stats|save|backup|faction|squad|balance|economy|user|report>
     aliases: [cnull, nullfaction]
     permission: chaosnull.use
 
