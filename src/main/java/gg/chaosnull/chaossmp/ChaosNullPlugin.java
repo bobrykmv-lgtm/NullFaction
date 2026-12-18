@@ -260,6 +260,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final CommanderSystem commanderSystem = new CommanderSystem();
     private final NullBotBrain nullBotBrain = new NullBotBrain();
     private final NullCitySystem nullCitySystem = new NullCitySystem();
+    private final NullGovernanceSystem nullGovernanceSystem = new NullGovernanceSystem();
+    private final VillageLifeSystem villageLifeSystem = new VillageLifeSystem();
 
     private ItemStack[] savedBotArmor = new ItemStack[4];
     private ItemStack savedBotSword = null;
@@ -333,6 +335,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }, FIVE_MINUTES_TICKS, FIVE_MINUTES_TICKS);
 
         this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 2L, 2L);
+        Bukkit.getScheduler().runTaskTimer(this, nullGovernanceSystem::tick, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(this, villageLifeSystem::tick, 20L, 20L);
         Bukkit.getScheduler().runTaskLater(this, this::restoreBotRoster, 40L);
 
         getLogger().info("ChaosNull (LeafMC 1.21.11) включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
@@ -727,6 +731,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         rulesSystem.loadFromConfig(getConfig());
         formationMemory.loadFromConfig(getConfig());
         battlefieldMemory.loadFromConfig(getConfig());
+        nullGovernanceSystem.loadFromConfig(getConfig());
+        villageLifeSystem.loadFromConfig(getConfig());
     }
 
     private void saveData() {
@@ -827,6 +833,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("ai-civilization.leader-chat-feed", leaderChatFeedEnabled);
         getConfig().set("ai-civilization.chat-throttle-ms", chatThrottleMs);
         getConfig().set("ai-civilization.social-banter-interval-ms", socialBanterIntervalMs);
+        nullGovernanceSystem.saveToConfig(getConfig());
+        villageLifeSystem.saveToConfig(getConfig());
         getConfig().set("raiders.allow-tnt", allowTntRaiding);
         getConfig().set("raiders.allow-fire", allowFireRaiding);
         getConfig().set("raiders.leader-safe-radius", protectedRadiusFromLeader);
@@ -1317,6 +1325,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         String lower = player.getName().toLowerCase(Locale.ROOT);
         if (isStrictLeaderPlayer(player)) {
             commanderSystem.onLeaderReturned(player);
+            Bukkit.getScheduler().runTaskLater(this, () -> nullGovernanceSystem.sendPendingTo(player), 40L);
         }
         if (!nullMembers.contains(lower)) return;
 
@@ -1745,6 +1754,30 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 sendBotDirect(leader, "Использование: <white>/chaosnull build base");
             }
             return true;
+        }
+        if (sub.equals("council")) {
+            if (args.length < 2) {
+                sendBotDirect(sender, "Использование: /chaosnull council <election|status|accept|reject|later>");
+                return true;
+            }
+            String action = args[1].toLowerCase(Locale.ROOT);
+            if (action.equals("election")) {
+                if (!isStrictLeaderPlayer(sender)) { sendMsg(sender, "leader-only"); return true; }
+                nullGovernanceSystem.runElection((Player) sender);
+            } else if (action.equals("status")) {
+                nullGovernanceSystem.sendStatus(sender);
+            } else if (action.equals("accept") || action.equals("reject") || action.equals("later")) {
+                if (!(sender instanceof Player player) || !isStrictLeaderPlayer(player)) {
+                    sendMsg(sender, "leader-only"); return true;
+                }
+                nullGovernanceSystem.decide(player, action);
+            } else {
+                sendBotDirect(sender, "Использование: /chaosnull council <election|status|accept|reject|later>");
+            }
+            return true;
+        }
+        if (sub.equals("village")) {
+            return villageLifeSystem.handleCommand(sender, args);
         }
         if (sub.equals("info")) {
             sendFactionInfo(sender);
@@ -3748,6 +3781,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
                 Player owner = Bukkit.getPlayer(data.ownerId);
                 if (nullCitySystem.tickBot(bot, data, now)) continue;
+                if (villageLifeSystem.tickBot(bot, data, now)) continue;
                 nullBotBrain.tickBot(bot, owner, data, now);
             } catch (Throwable t) {
                 getLogger().warning("Ошибка в tickBots для бота " + botId + ": " + t.getMessage());
@@ -4662,6 +4696,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         final int targetAmount;
         final List<Location> plannedSpots;
         final Map<Location, Material> plannedMaterials = new HashMap<>();
+        // BlockData is stored as a stable namespaced string so doors, beds and crops
+        // keep their orientation/half/age when the builder places them.
+        final Map<Location, String> plannedBlockData = new HashMap<>();
         int completedCount;
         int cursorIndex;
 
@@ -6731,6 +6768,502 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
      * формирует собственное предложение; после общего обсуждения план показывается лидеру.
      * Строительство начинается только после явного одобрения лидера.
      */
+    /**
+     * Lightweight village governance. This is a deterministic NPC simulation,
+     * not a language model: decisions are selected from bounded proposals and
+     * always require the real leader's approval for consequential changes.
+     */
+    /**
+     * Persistent village operations: rotating gate guards, a diamond shop backed by
+     * a real virtual warehouse, miner revenue sharing, and scheduled social meetings.
+     * NPC decisions are bounded and cannot override the real server leader.
+     */
+    private final class VillageLifeSystem {
+        private final Map<Material, Integer> warehouse = new EnumMap<>(Material.class);
+        private final Map<UUID, Long> botWages = new HashMap<>();
+        private final Map<Material, Integer> prices = new EnumMap<>(Material.class);
+        private final Map<UUID, Long> lastDeposit = new HashMap<>();
+        private final Set<UUID> meetingParticipants = new HashSet<>();
+        private UUID guardA;
+        private UUID guardB;
+        private UUID activeGuard;
+        private long nextGuardSwap;
+        private long nextMeetingAt;
+        private long meetingEndsAt;
+        private long nextDepositAt;
+        private long villageTreasuryDiamonds;
+        private int wagePercent = 25;
+        private long socialCycle;
+        private Location meetingCenter;
+
+        void loadFromConfig(ConfigurationSection ignored) {
+            warehouse.clear(); botWages.clear(); prices.clear();
+            ConfigurationSection stock = getConfig().getConfigurationSection("village.economy.stock");
+            if (stock != null) for (String key : stock.getKeys(false)) {
+                Material m = Material.matchMaterial(key);
+                if (m != null && m.isItem()) warehouse.put(m, Math.max(0, stock.getInt(key)));
+            }
+            ConfigurationSection wages = getConfig().getConfigurationSection("village.economy.bot-wages");
+            if (wages != null) for (String key : wages.getKeys(false)) {
+                try { botWages.put(UUID.fromString(key), Math.max(0L, wages.getLong(key))); } catch (IllegalArgumentException ignoredId) { }
+            }
+            ConfigurationSection priceSection = getConfig().getConfigurationSection("village.economy.prices");
+            if (priceSection != null) for (String key : priceSection.getKeys(false)) {
+                Material m = Material.matchMaterial(key);
+                if (m != null && m.isItem()) prices.put(m, Math.max(1, priceSection.getInt(key)));
+            }
+            setDefaultPrice(Material.BREAD, 1); setDefaultPrice(Material.OAK_PLANKS, 2);
+            setDefaultPrice(Material.COBBLESTONE, 1); setDefaultPrice(Material.STONE_BRICKS, 3);
+            setDefaultPrice(Material.IRON_INGOT, 8); setDefaultPrice(Material.COAL, 2);
+            setDefaultPrice(Material.WHEAT, 1); setDefaultPrice(Material.CARROT, 2);
+            setDefaultPrice(Material.POTATO, 2); setDefaultPrice(Material.TORCH, 1);
+            villageTreasuryDiamonds = Math.max(0L, getConfig().getLong("village.economy.treasury-diamonds", 0L));
+            wagePercent = getConfig().getInt("village.economy.miner-wage-percent", 25);
+            if (wagePercent != 25 && wagePercent != 50) wagePercent = 25;
+            guardA = readVillageUuid("village.guard-a"); guardB = readVillageUuid("village.guard-b");
+            activeGuard = readVillageUuid("village.active-guard");
+            nextGuardSwap = getConfig().getLong("village.next-guard-swap", 0L);
+            nextMeetingAt = getConfig().getLong("village.next-meeting-at", 0L);
+            nextDepositAt = getConfig().getLong("village.next-deposit-at", 0L);
+        }
+
+        private UUID readVillageUuid(String path) {
+            String raw = getConfig().getString(path, "");
+            try { return raw == null || raw.isBlank() ? null : UUID.fromString(raw); }
+            catch (IllegalArgumentException ex) { return null; }
+        }
+
+        private void setDefaultPrice(Material m, int price) { prices.putIfAbsent(m, price); }
+
+        void saveToConfig(org.bukkit.configuration.file.FileConfiguration cfg) {
+            cfg.set("village.economy.stock", null);
+            for (Map.Entry<Material,Integer> e : warehouse.entrySet()) cfg.set("village.economy.stock." + e.getKey().name(), e.getValue());
+            cfg.set("village.economy.bot-wages", null);
+            for (Map.Entry<UUID,Long> e : botWages.entrySet()) cfg.set("village.economy.bot-wages." + e.getKey(), e.getValue());
+            cfg.set("village.economy.prices", null);
+            for (Map.Entry<Material,Integer> e : prices.entrySet()) cfg.set("village.economy.prices." + e.getKey().name(), e.getValue());
+            cfg.set("village.economy.treasury-diamonds", villageTreasuryDiamonds);
+            cfg.set("village.economy.miner-wage-percent", wagePercent);
+            cfg.set("village.guard-a", guardA == null ? null : guardA.toString());
+            cfg.set("village.guard-b", guardB == null ? null : guardB.toString());
+            cfg.set("village.active-guard", activeGuard == null ? null : activeGuard.toString());
+            cfg.set("village.next-guard-swap", nextGuardSwap);
+            cfg.set("village.next-meeting-at", nextMeetingAt);
+            cfg.set("village.next-deposit-at", nextDepositAt);
+        }
+
+        void tick() {
+            if (activeBots.isEmpty()) return;
+            long now = System.currentTimeMillis();
+            ensureGuardRoster();
+            if (now >= nextGuardSwap) rotateGuard(now);
+            if (now >= nextDepositAt) {
+                processMinerDeliveries(now);
+                nextDepositAt = now + 30_000L;
+                saveData();
+            }
+            if (meetingEndsAt > 0L && now >= meetingEndsAt) finishMeeting();
+            if (nextMeetingAt == 0L) nextMeetingAt = now + 8L * 60_000L;
+            if (now >= nextMeetingAt && meetingEndsAt == 0L) startMeeting(now);
+        }
+
+        private void ensureGuardRoster() {
+            List<NullBot> eligible = activeBots.values().stream()
+                    .filter(b -> { Entity e = Bukkit.getEntity(b.botId); return e instanceof Zombie z && z.isValid() && !z.isDead(); })
+                    .sorted(Comparator.comparingInt(b -> b.spawnOrder)).toList();
+            if (eligible.size() < 2) return;
+            if (guardA == null || !activeBots.containsKey(guardA)) guardA = eligible.get(0).botId;
+            if (guardB == null || !activeBots.containsKey(guardB) || guardB.equals(guardA)) guardB = eligible.get(1).botId;
+        }
+
+        private Location baseCenter() {
+            Location c = null;
+            if (nullCitySystem.center != null) c = nullCitySystem.center.clone();
+            if (c == null && guardA != null) {
+                Entity e = Bukkit.getEntity(guardA); if (e != null) c = e.getLocation().clone();
+            }
+            if (c == null && nullGovernanceSystem.mayor != null) {
+                Entity e = Bukkit.getEntity(nullGovernanceSystem.mayor); if (e != null) c = e.getLocation().clone();
+            }
+            return c;
+        }
+
+        private void rotateGuard(long now) {
+            ensureGuardRoster();
+            if (guardA == null || guardB == null) return;
+            activeGuard = guardA.equals(activeGuard) ? guardB : guardA;
+            nextGuardSwap = now + 5L * 60_000L;
+            NullBot onDuty = activeBots.get(activeGuard);
+            NullBot offDuty = activeBots.get(guardA.equals(activeGuard) ? guardB : guardA);
+            if (onDuty != null) onDuty.recordAction("Заступив на зміну охорони воріт");
+            if (offDuty != null) offDuty.recordAction("Змінився на посту охорони");
+        }
+
+        boolean tickBot(Zombie bot, NullBot data, long now) {
+            if (data.botId.equals(guardA) || data.botId.equals(guardB)) {
+                if (meetingEndsAt > 0L && meetingParticipants.contains(data.botId)) return moveToMeeting(bot, data);
+                if (data.botId.equals(activeGuard)) {
+                    Location c = baseCenter();
+                    if (c != null && c.getWorld().equals(bot.getWorld())) {
+                        double angle = data.botId.equals(guardA) ? 0.0 : Math.PI;
+                        Location post = c.clone().add(Math.cos(angle) * 18.0, 0, Math.sin(angle) * 18.0);
+                        post.setY(resolveGroundY(c.getWorld(), post.getX(), post.getZ(), c.getY()));
+                        if (bot.getLocation().distanceSquared(post) > 3.0 * 3.0) {
+                            bot.setAI(true); moveBotToward(bot, post, 0.27);
+                        } else { stopHorizontalVelocity(bot); bot.setAI(false); bot.lookAt(c.clone().add(0, 1.5, 0)); }
+                        return true;
+                    }
+                }
+            }
+            if (meetingEndsAt > 0L && meetingParticipants.contains(data.botId)) return moveToMeeting(bot, data);
+            return false;
+        }
+
+        private boolean moveToMeeting(Zombie bot, NullBot data) {
+            if (meetingCenter == null || !meetingCenter.getWorld().equals(bot.getWorld())) return false;
+            Location seat = meetingCenter.clone().add(((data.spawnOrder % 5) - 2) * 1.4, 0, ((data.spawnOrder / 5) % 3) * 1.3);
+            seat.setY(resolveGroundY(seat.getWorld(), seat.getX(), seat.getZ(), meetingCenter.getY()));
+            if (bot.getLocation().distanceSquared(seat) > 2.4 * 2.4) { bot.setAI(true); moveBotToward(bot, seat, 0.24); }
+            else { stopHorizontalVelocity(bot); bot.setAI(false); bot.lookAt(meetingCenter.clone().add(0, 1, 0)); }
+            return true;
+        }
+
+        private void startMeeting(long now) {
+            Location c = baseCenter();
+            if (c == null || c.getWorld() == null) { nextMeetingAt = now + 5L * 60_000L; return; }
+            meetingCenter = c.clone().add(0, 0, 0);
+            meetingParticipants.clear();
+            for (NullBot data : activeBots.values()) {
+                if (data.botId.equals(guardA) || data.botId.equals(guardB)) continue;
+                Entity e = Bukkit.getEntity(data.botId);
+                if (e instanceof Zombie z && z.isValid() && z.getWorld().equals(c.getWorld())) meetingParticipants.add(data.botId);
+            }
+            if (meetingParticipants.isEmpty()) { nextMeetingAt = now + 8L * 60_000L; return; }
+            meetingEndsAt = now + 45_000L;
+            socialCycle++;
+            String[] topics = {"Обговорюють запаси їжі та врожай.", "Будівельники розповідають про нові будинки.", "Староста звіряє чергування та плани на завтра.", "Працівники обговорюють стан шахти та складу.", "Жителі діляться новинами з околиць."};
+            String topic = topics[(int)(socialCycle % topics.length)];
+            for (Player p : Bukkit.getOnlinePlayers()) if (p.getWorld().equals(c.getWorld()) && p.getLocation().distanceSquared(c) <= 96 * 96)
+                p.sendMessage(Component.text("[Село NULL] Жителі зібралися на площі. " + topic, NamedTextColor.GRAY));
+            for (UUID id : meetingParticipants) { NullBot b = activeBots.get(id); if (b != null) b.recordAction("Прийшов на збори села: " + topic); }
+            nextMeetingAt = now + 8L * 60_000L;
+        }
+
+        private void finishMeeting() {
+            for (UUID id : meetingParticipants) {
+                NullBot b = activeBots.get(id); if (b != null) b.recordAction("Завершив збори та повернувся до роботи");
+            }
+            meetingParticipants.clear(); meetingEndsAt = 0L; meetingCenter = null;
+        }
+
+        private void processMinerDeliveries(long now) {
+            for (NullBot bot : activeBots.values()) {
+                if (bot.primaryProfession != Profession.GATHERERS || bot.backpack.isEmpty()) continue;
+                long last = lastDeposit.getOrDefault(bot.botId, 0L);
+                if (now - last < 25_000L) continue;
+                int totalValue = 0;
+                List<Material> keys = new ArrayList<>(bot.backpack.keySet());
+                for (Material material : keys) {
+                    int amount = bot.backpack.getOrDefault(material, 0);
+                    if (amount <= 0 || !isVillageTradeGood(material)) continue;
+                    int price = prices.getOrDefault(material, 1);
+                    int value = (int)Math.min(1_000_000_000L, (long)amount * price);
+                    totalValue += value;
+                    warehouse.merge(material, amount, Integer::sum);
+                    bot.backpack.remove(material);
+                }
+                if (totalValue > 0) {
+                    long wage = Math.max(1L, (long)Math.floor(totalValue * (wagePercent / 100.0)));
+                    long paid = Math.min(wage, villageTreasuryDiamonds);
+                    botWages.merge(bot.botId, paid, Long::sum);
+                    villageTreasuryDiamonds -= paid;
+                    bot.recordAction("Передал добычу управляющему складу; начислена зарплата " + paid + " алмазов");
+                    NullBot manager = activeBots.get(nullGovernanceSystem.mayor);
+                    if (manager != null) manager.recordAction("Как управляющий складом принял поставку от " + bot.personaName + "; стоимость " + totalValue + ", выплата " + paid + " алмазов");
+                    lastDeposit.put(bot.botId, now);
+                }
+            }
+        }
+
+        private boolean isVillageTradeGood(Material m) {
+            return m == Material.RAW_IRON || m == Material.IRON_INGOT || m == Material.COAL
+                    || m == Material.COBBLESTONE || m == Material.STONE || m == Material.OAK_LOG
+                    || m == Material.SPRUCE_LOG || m == Material.BIRCH_LOG || m == Material.OAK_PLANKS
+                    || m == Material.BREAD || m == Material.WHEAT || m == Material.CARROT || m == Material.POTATO;
+        }
+
+        boolean handleCommand(CommandSender sender, String[] args) {
+            if (args.length < 2 || args[1].equalsIgnoreCase("status")) { sendStatus(sender); return true; }
+            String action = args[1].toLowerCase(Locale.ROOT);
+            if (action.equals("shop")) { sendShop(sender); return true; }
+            if (action.equals("buy")) {
+                if (!(sender instanceof Player player)) { sender.sendMessage("Только игрок может покупать товары."); return true; }
+                if (args.length < 3) { player.sendMessage(Component.text("Использование: /chaosnull village buy <material> [amount]", NamedTextColor.RED)); return true; }
+                Material material = Material.matchMaterial(args[2].toUpperCase(Locale.ROOT));
+                int amount = 1;
+                if (args.length >= 4) try { amount = Integer.parseInt(args[3]); } catch (NumberFormatException ex) { amount = -1; }
+                buy(player, material, amount); return true;
+            }
+            if (action.equals("deposit")) {
+                if (!(sender instanceof Player player) || !isStrictLeaderPlayer(player)) { sendMsg(sender, "leader-only"); return true; }
+                if (args.length < 3) { player.sendMessage(Component.text("Использование: /chaosnull village deposit <diamonds>", NamedTextColor.RED)); return true; }
+                int amount;
+                try { amount = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { amount = -1; }
+                if (amount < 1 || amount > 4096 || !player.getInventory().containsAtLeast(new ItemStack(Material.DIAMOND), amount)) {
+                    player.sendMessage(Component.text("Вкажи кількість 1–4096 і перевір наявність алмазів.", NamedTextColor.RED)); return true;
+                }
+                player.getInventory().removeItem(new ItemStack(Material.DIAMOND, amount));
+                villageTreasuryDiamonds = Math.addExact(villageTreasuryDiamonds, amount);
+                player.sendMessage(Component.text("До казни села внесено " + amount + " алмазів.", NamedTextColor.GREEN));
+                saveData(); return true;
+            }
+            if (action.equals("wage")) {
+                if (!isStrictLeaderPlayer(sender)) { sendMsg(sender, "leader-only"); return true; }
+                if (args.length < 3 || (!args[2].equals("25") && !args[2].equals("50"))) {
+                    sender.sendMessage(Component.text("Использование: /chaosnull village wage <25|50>", NamedTextColor.RED)); return true;
+                }
+                wagePercent = Integer.parseInt(args[2]); saveData();
+                sender.sendMessage(Component.text("Долю зарплаты установлено: " + wagePercent + "%. Выплата идёт из алмазной казны.", NamedTextColor.GREEN)); return true;
+            }
+            if (action.equals("wages")) {
+                sender.sendMessage(Component.text("Выплаты NULL:", NamedTextColor.GOLD));
+                for (Map.Entry<UUID,Long> e : botWages.entrySet()) sender.sendMessage(Component.text(botDisplayName(e.getKey()) + ": " + e.getValue() + " алмазов", NamedTextColor.GRAY));
+                return true;
+            }
+            sender.sendMessage(Component.text("Команды: village status|shop|buy <material> [amount]|deposit <diamonds>|wage <25|50>|wages", NamedTextColor.YELLOW));
+            return true;
+        }
+
+        private String botDisplayName(UUID id) {
+            NullBot d = activeBots.get(id); return d == null ? id.toString().substring(0, 8) : d.personaName;
+        }
+
+        private void sendStatus(CommandSender sender) {
+            sender.sendMessage(Component.text("=== СЕЛО NULL ===", NamedTextColor.GOLD));
+            sender.sendMessage(Component.text("Староста: " + (nullGovernanceSystem.mayor == null ? "не обраний" : botDisplayName(nullGovernanceSystem.mayor)), NamedTextColor.YELLOW));
+            sender.sendMessage(Component.text("Охорона: " + botDisplayName(activeGuard) + " на посту; зміна кожні 5 хвилин", NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Склад: " + warehouse.size() + " видів товарів; казна: " + villageTreasuryDiamonds + " алмазів", NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Зарплата шахтарів: " + wagePercent + "% від оціночної вартості поставки; виплати: /chaosnull village wages", NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Збори: кожні 8 хвилин, тривалість 45 секунд", NamedTextColor.GRAY));
+        }
+
+        private void sendShop(CommandSender sender) {
+            sender.sendMessage(Component.text("=== МАГАЗИН СЕЛА NULL ===", NamedTextColor.GOLD));
+            if (warehouse.isEmpty()) { sender.sendMessage(Component.text("Склад поки порожній. Дочекайся поставок добувачів.", NamedTextColor.GRAY)); return; }
+            for (Map.Entry<Material,Integer> e : warehouse.entrySet()) {
+                int price = prices.getOrDefault(e.getKey(), 1);
+                sender.sendMessage(Component.text(e.getKey().name().toLowerCase(Locale.ROOT) + " x" + e.getValue() + " — " + price + " алмаз(а) за предмет. Команда: /chaosnull village buy " + e.getKey().name().toLowerCase(Locale.ROOT), NamedTextColor.AQUA));
+            }
+        }
+
+        private void buy(Player player, Material material, int amount) {
+            if (material == null || !material.isItem() || amount < 1 || amount > 64) {
+                player.sendMessage(Component.text("Невірний товар або кількість. Дозволено 1–64.", NamedTextColor.RED)); return;
+            }
+            int stock = warehouse.getOrDefault(material, 0);
+            if (stock < amount) { player.sendMessage(Component.text("На складі недостатньо товару.", NamedTextColor.RED)); return; }
+            long cost = (long)prices.getOrDefault(material, 1) * amount;
+            if (player.getInventory().containsAtLeast(new ItemStack(Material.DIAMOND), (int)Math.min(Integer.MAX_VALUE, cost)) == false) {
+                player.sendMessage(Component.text("Потрібно алмазів: " + cost, NamedTextColor.RED)); return;
+            }
+            ItemStack purchased = new ItemStack(material, amount);
+            if (!player.getInventory().addItem(purchased).isEmpty()) { player.sendMessage(Component.text("Звільни місце в інвентарі.", NamedTextColor.RED)); return; }
+            player.getInventory().removeItem(new ItemStack(Material.DIAMOND, (int)cost));
+            warehouse.put(material, stock - amount);
+            if (warehouse.get(material) <= 0) warehouse.remove(material);
+            villageTreasuryDiamonds += cost;
+            player.sendMessage(Component.text("Куплено " + amount + " × " + material.name() + " за " + cost + " алмазів.", NamedTextColor.GREEN));
+            saveData();
+        }
+    }
+
+    private final class NullGovernanceSystem {
+        private UUID mayor;
+        private UUID assistant;
+        private UUID deputy;
+        private String pendingTitle = "";
+        private String pendingReason = "";
+        private String pendingRisk = "";
+        private String pendingPlan = "";
+        private long pendingCreatedAt;
+        private long nextProposalAt;
+        private long leaderAbsentSince;
+        private int proposalCursor;
+        private final Map<UUID, Integer> lastElectionVotes = new LinkedHashMap<>();
+        private final List<String> agenda = new ArrayList<>();
+
+        void loadFromConfig(ConfigurationSection ignored) {
+            mayor = readUuid("village.governance.mayor");
+            assistant = readUuid("village.governance.assistant");
+            deputy = readUuid("village.governance.deputy");
+            pendingTitle = getConfig().getString("village.governance.pending.title", "");
+            pendingReason = getConfig().getString("village.governance.pending.reason", "");
+            pendingRisk = getConfig().getString("village.governance.pending.risks", "");
+            pendingPlan = getConfig().getString("village.governance.pending.plan", "");
+            pendingCreatedAt = getConfig().getLong("village.governance.pending.created-at", 0L);
+            nextProposalAt = getConfig().getLong("village.governance.next-proposal-at", 0L);
+            agenda.clear();
+            agenda.addAll(getConfig().getStringList("village.governance.agenda"));
+        }
+
+        private UUID readUuid(String path) {
+            String raw = getConfig().getString(path, "");
+            if (raw == null || raw.isBlank()) return null;
+            try { return UUID.fromString(raw); } catch (IllegalArgumentException ex) { return null; }
+        }
+
+        void saveToConfig(org.bukkit.configuration.file.FileConfiguration cfg) {
+            cfg.set("village.governance.mayor", mayor == null ? null : mayor.toString());
+            cfg.set("village.governance.assistant", assistant == null ? null : assistant.toString());
+            cfg.set("village.governance.deputy", deputy == null ? null : deputy.toString());
+            cfg.set("village.governance.pending.title", pendingTitle);
+            cfg.set("village.governance.pending.reason", pendingReason);
+            cfg.set("village.governance.pending.risks", pendingRisk);
+            cfg.set("village.governance.pending.plan", pendingPlan);
+            cfg.set("village.governance.pending.created-at", pendingCreatedAt);
+            cfg.set("village.governance.next-proposal-at", nextProposalAt);
+            cfg.set("village.governance.agenda", new ArrayList<>(agenda));
+        }
+
+        void tick() {
+            if (activeBots.isEmpty()) return;
+            Player leader = leaderName.isBlank() ? null : Bukkit.getPlayerExact(leaderName);
+            if (leader != null && leader.isOnline()) {
+                leaderAbsentSince = 0L;
+                return;
+            }
+            long now = System.currentTimeMillis();
+            if (leaderAbsentSince == 0L) leaderAbsentSince = now;
+            if (activeBots.size() >= 3 && (mayor == null || !activeBots.containsKey(mayor)
+                    || assistant == null || !activeBots.containsKey(assistant)
+                    || deputy == null || !activeBots.containsKey(deputy))) electWithoutPlayer();
+            if (pendingTitle.isEmpty() && now - leaderAbsentSince >= 5L * 60_000L
+                    && (nextProposalAt == 0L || now >= nextProposalAt)) {
+                createNextProposal();
+            }
+        }
+
+        void runElection(Player leader) {
+            if (activeBots.size() < 3) {
+                leader.sendMessage(Component.text("Для выборов нужны минимум три активных нулла.", NamedTextColor.RED));
+                return;
+            }
+            electWithoutPlayer();
+            leader.sendMessage(Component.text("Выборы завершены. Каждый активный нулл отдал один игровой голос; роли распределены по результатам подсчёта.", NamedTextColor.GREEN));
+            sendStatus(leader);
+            saveData();
+        }
+
+        private void electWithoutPlayer() {
+            List<UUID> candidates = new ArrayList<>();
+            for (UUID id : activeBots.keySet()) {
+                Entity e = Bukkit.getEntity(id);
+                if (e instanceof Zombie z && z.isValid() && !z.isDead()) candidates.add(id);
+            }
+            if (candidates.isEmpty()) return;
+            candidates.sort(Comparator.comparing(UUID::toString));
+            // Simulated NPC ballot: every active bot casts one deterministic vote.
+            // This is a game mechanic, not evidence of genuine language-model reasoning.
+            Map<UUID, Integer> votes = new LinkedHashMap<>();
+            for (UUID candidate : candidates) votes.put(candidate, 0);
+            for (UUID voter : candidates) {
+                int ballot = Math.floorMod(voter.hashCode() ^ 0x4E554C4C, candidates.size());
+                UUID choice = candidates.get(ballot);
+                votes.put(choice, votes.getOrDefault(choice, 0) + 1);
+            }
+            candidates.sort(Comparator.<UUID>comparingInt(id -> votes.getOrDefault(id, 0)).reversed()
+                    .thenComparing(UUID::toString));
+            lastElectionVotes.clear();
+            lastElectionVotes.putAll(votes);
+            mayor = candidates.get(0);
+            assistant = candidates.size() > 1 ? candidates.get(1) : null;
+            deputy = candidates.size() > 2 ? candidates.get(2) : null;
+            saveData();
+        }
+
+        private String botName(UUID id) {
+            if (id == null) return "не назначен";
+            Entity e = Bukkit.getEntity(id);
+            if (e == null) return "не в сети/не загружен";
+            Component n = e.customName();
+            String plain = n == null ? "" : PlainTextComponentSerializer.plainText().serialize(n);
+            return plain.isBlank() ? "NULL-" + id.toString().substring(0, 6) : plain;
+        }
+
+        void sendPendingTo(Player player) {
+            if (isStrictLeaderPlayer(player) && !pendingTitle.isEmpty()) sendProposal(player);
+        }
+
+        void sendStatus(CommandSender sender) {
+            sender.sendMessage(Component.text("=== УПРАВЛЕНИЕ ПОСЕЛЕНИЕМ NULL ===", NamedTextColor.GOLD));
+            sender.sendMessage(Component.text("Староста: " + botName(mayor), NamedTextColor.YELLOW));
+            sender.sendMessage(Component.text("Помощник: " + botName(assistant), NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Заместитель: " + botName(deputy), NamedTextColor.GRAY));
+            if (!lastElectionVotes.isEmpty()) {
+                sender.sendMessage(Component.text("Результаты последнего игрового голосования:", NamedTextColor.AQUA));
+                lastElectionVotes.entrySet().stream().sorted(Map.Entry.<UUID,Integer>comparingByValue().reversed())
+                        .limit(5).forEach(e -> sender.sendMessage(Component.text("• " + botName(e.getKey()) + " — " + e.getValue() + " голосов", NamedTextColor.GRAY)));
+            }
+            sender.sendMessage(Component.text("Окончательное право решения важных вопросов остаётся у тебя.", NamedTextColor.GREEN));
+            if (!pendingTitle.isEmpty()) sender.sendMessage(Component.text("Ожидает решения: " + pendingTitle, NamedTextColor.AQUA));
+            if (!agenda.isEmpty()) sender.sendMessage(Component.text("Планов в очереди: " + agenda.size(), NamedTextColor.GRAY));
+        }
+
+        private void createNextProposal() {
+            String[][] ideas = {
+                {"Расширить жилой квартал", "Свободных участков для новых домов становится мало.", "Риск: стройка займёт территорию рядом с дорогами.", "Староста предлагает выделить новый жилой участок и согласовать его с рабочими."},
+                {"Организовать общественный огород", "Запасы еды нужно поддерживать независимо от присутствия лидера.", "Риск: грядки требуют воды, света и регулярного ухода.", "Помощник предлагает выделить участок под огород и распределить дежурства."},
+                {"Открыть торговую лавку", "Жителям нужен единый пункт обмена и учёта ресурсов.", "Риск: цены и запасы нельзя менять без проверки склада.", "Совет предлагает сначала составить перечень товаров и безопасные цены."},
+                {"Улучшить оборону ворот", "Внешний периметр нуждается в постоянном наблюдении.", "Риск: дополнительные постройки могут перекрыть дорогу.", "Заместитель предлагает проверить проходы и назначить смены охраны."},
+                {"Построить место встреч", "У нуллов нет отдельного общественного места для собраний.", "Риск: площадь не должна перекрывать основные маршруты.", "Совет предлагает выбрать участок под площадь и небольшое кафе."}
+            };
+            String[] idea = ideas[Math.floorMod(proposalCursor++, ideas.length)];
+            pendingTitle = idea[0]; pendingReason = idea[1]; pendingRisk = idea[2]; pendingPlan = idea[3];
+            pendingCreatedAt = System.currentTimeMillis();
+            nextProposalAt = pendingCreatedAt + 60L * 60_000L;
+            saveData();
+            Player leader = leaderName.isBlank() ? null : Bukkit.getPlayerExact(leaderName);
+            if (leader != null && leader.isOnline()) sendProposal(leader);
+        }
+
+        private void sendProposal(Player leader) {
+            if (pendingTitle.isEmpty()) return;
+            leader.sendMessage(Component.text("========== ЗАПРОС СОВЕТА NULL =========", NamedTextColor.GOLD));
+            leader.sendMessage(Component.text("Инициатор: староста " + botName(mayor), NamedTextColor.YELLOW));
+            leader.sendMessage(Component.text("Предложение: " + pendingTitle, NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("Причина: " + pendingReason, NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("Анализ трудностей: " + pendingRisk, NamedTextColor.RED));
+            leader.sendMessage(Component.text("План: " + pendingPlan, NamedTextColor.AQUA));
+            leader.sendMessage(Component.text("Принять", NamedTextColor.GREEN).clickEvent(ClickEvent.runCommand("/chaosnull council accept"))
+                    .append(Component.text("   ", NamedTextColor.GRAY))
+                    .append(Component.text("Отклонить", NamedTextColor.RED).clickEvent(ClickEvent.runCommand("/chaosnull council reject")))
+                    .append(Component.text("   ", NamedTextColor.GRAY))
+                    .append(Component.text("Оставить на потом", NamedTextColor.YELLOW).clickEvent(ClickEvent.runCommand("/chaosnull council later"))));
+        }
+
+        void decide(Player player, String action) {
+            if (pendingTitle.isEmpty()) {
+                player.sendMessage(Component.text("Сейчас нет предложения на рассмотрении.", NamedTextColor.GRAY)); return;
+            }
+            if (action.equals("later")) {
+                nextProposalAt = System.currentTimeMillis() + 30L * 60_000L;
+                player.sendMessage(Component.text("Решение отложено на 30 минут. Совет вернётся к вопросу позже.", NamedTextColor.YELLOW));
+                saveData(); return;
+            }
+            if (action.equals("accept")) {
+                String accepted = pendingTitle + " — " + pendingPlan;
+                agenda.add(accepted);
+                if (agenda.size() > 30) agenda.remove(0);
+                player.sendMessage(Component.text("Предложение принято. Оно сохранено в плане старосты. Совет будет учитывать его при распределении ежедневных работ.", NamedTextColor.GREEN));
+            } else {
+                nextProposalAt = System.currentTimeMillis() + 2L * 60L * 60_000L;
+                player.sendMessage(Component.text("Предложение отклонено. Совет пересмотрит приоритеты и вернётся с другим вопросом позже.", NamedTextColor.RED));
+            }
+            pendingTitle = ""; pendingReason = ""; pendingRisk = ""; pendingPlan = ""; pendingCreatedAt = 0L;
+            saveData();
+        }
+    }
+
     private final class NullCitySystem {
         private enum Phase { IDLE, SURVEY, DISCUSSION, WAITING_APPROVAL, BUILDING }
         private Phase phase = Phase.IDLE;
@@ -7008,132 +7541,299 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
             leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 10 строительных этапов распределен между ними.", NamedTextColor.GREEN));
-            leader.sendMessage(Component.text("Строительный запас: виртуально бесконечный. Боты не расходуют предметы из инвентаря; темп строительства ускорен.", NamedTextColor.AQUA));
+            leader.sendMessage(Component.text("Городские макеты строятся системным строительным резервом; личные инвентари ботов не расходуются.", NamedTextColor.AQUA));
         }
 
         private CivilTask createCityTask(Zombie bot, NullBot data, int index, String zone) {
             List<Location> spots = new ArrayList<>();
             World world = center.getWorld();
             double angle = index * 2.399963229728653;
-            double radius = 12.0 + Math.sqrt(index) * 7.0;
+            double radius = 13.0 + Math.sqrt(index) * 7.0;
             Location origin = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
             int ox = origin.getBlockX();
             int oz = origin.getBlockZ();
             int baseY = (int) Math.floor(resolveGroundY(world, ox, oz, center.getY()));
             int type = Math.floorMod(index, 10);
+            Map<Location, Material> materials = new LinkedHashMap<>();
+            Map<Location, String> states = new LinkedHashMap<>();
 
-            // Каждый тип участка имеет собственную геометрию: не одинаковые квадраты.
             switch (type) {
-                case 0 -> { // Небольшая ратуша: прямоугольный фундамент, угловые стойки и ступенчатая крыша.
-                    addCityRect(spots, world, ox, oz, baseY, 7, 5, 0, true);
-                    for (int y = 1; y <= 3; y++) {
-                        addCityBlock(spots, world, ox - 3, oz - 2, baseY + y);
-                        addCityBlock(spots, world, ox + 3, oz - 2, baseY + y);
-                        addCityBlock(spots, world, ox - 3, oz + 2, baseY + y);
-                        addCityBlock(spots, world, ox + 3, oz + 2, baseY + y);
-                    }
-                    addCityRect(spots, world, ox, oz, baseY + 4, 5, 3, 0, true);
+                case 0 -> { // Town hall / village meeting room
+                    cityFloor(spots, materials, world, ox, oz, baseY, 9, 7, Material.STONE_BRICKS);
+                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 9, 7, 4,
+                            Material.SPRUCE_PLANKS, Material.SPRUCE_LOG, true);
+                    cityWindows(spots, materials, world, ox, oz, baseY, 9, 7);
+                    cityDoor(spots, materials, states, world, ox, oz + 3, baseY + 1, Material.SPRUCE_DOOR, "south");
+                    cityRoof(spots, materials, world, ox, oz, baseY + 4, 9, 7, Material.SPRUCE_STAIRS, Material.SPRUCE_PLANKS);
+                    cityInterior(spots, materials, world, ox, oz, baseY, true);
+                    cityYard(spots, materials, world, ox, oz + 7, baseY, 11, 5);
+                    cityLantern(spots, materials, world, ox - 4, oz - 3, baseY + 3);
+                    cityLantern(spots, materials, world, ox + 4, oz - 3, baseY + 3);
                 }
-                case 1 -> { // Жилой дом: стены с дверным проёмом и крыша.
-                    addCityRect(spots, world, ox, oz, baseY, 5, 5, 1, false);
-                    addCityRect(spots, world, ox, oz, baseY + 1, 5, 5, 1, false);
-                    addCityRect(spots, world, ox, oz, baseY + 2, 5, 5, 0, true);
+                case 1, 2 -> { // Two visually different residential houses
+                    Material wood = type == 1 ? Material.SPRUCE_PLANKS : Material.DARK_OAK_PLANKS;
+                    Material log = type == 1 ? Material.SPRUCE_LOG : Material.DARK_OAK_LOG;
+                    Material stairs = type == 1 ? Material.SPRUCE_STAIRS : Material.DARK_OAK_STAIRS;
+                    Material foundation = type == 1 ? Material.MOSSY_STONE_BRICKS : Material.STONE_BRICKS;
+                    cityFloor(spots, materials, world, ox, oz, baseY, 7, 7, foundation);
+                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 7, 7, 4, wood, log, true);
+                    cityWindows(spots, materials, world, ox, oz, baseY, 7, 7);
+                    cityDoor(spots, materials, states, world, ox, oz + 3, baseY + 1,
+                            type == 1 ? Material.SPRUCE_DOOR : Material.DARK_OAK_DOOR, "south");
+                    // Gabled roof: stair rows climb toward the ridge instead of a flat stone lid.
+                    cityGableRoof(spots, materials, world, ox, oz, baseY + 4, 7, 7, stairs, wood);
+                    cityInterior(spots, materials, world, ox, oz, baseY, false);
+                    cityYard(spots, materials, world, ox, oz + 8, baseY, 9, 7);
+                    cityPath(spots, materials, world, ox, oz + 4, baseY, 3);
                 }
-                case 2 -> { // Дорога: длинная полоса с боковыми фонарными столбами.
-                    for (int x = -7; x <= 7; x++) {
-                        addCityBlock(spots, world, ox + x, oz, baseY);
-                        if (x % 4 == 0) {
-                            addCityBlock(spots, world, ox + x, oz - 2, baseY);
-                            addCityBlock(spots, world, ox + x, oz + 2, baseY);
-                            addCityBlock(spots, world, ox + x, oz - 2, baseY + 1);
-                            addCityBlock(spots, world, ox + x, oz + 2, baseY + 1);
-                        }
-                    }
+                case 3, 6 -> { // Market and cafe with counter, storage, seating
+                    Material wood = type == 3 ? Material.OAK_PLANKS : Material.BIRCH_PLANKS;
+                    Material log = type == 3 ? Material.OAK_LOG : Material.BIRCH_LOG;
+                    Material stairs = type == 3 ? Material.OAK_STAIRS : Material.BIRCH_STAIRS;
+                    cityFloor(spots, materials, world, ox, oz, baseY, 9, 7, Material.COBBLED_DEEPSLATE);
+                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 9, 7, 4, wood, log, true);
+                    cityWindows(spots, materials, world, ox, oz, baseY, 9, 7);
+                    cityDoor(spots, materials, states, world, ox, oz + 3, baseY + 1, Material.OAK_DOOR, "south");
+                    cityRoof(spots, materials, world, ox, oz, baseY + 4, 9, 7, stairs, wood);
+                    cityAdd(spots, materials, world, ox - 2, oz - 1, baseY + 1, Material.BARREL);
+                    cityAdd(spots, materials, world, ox + 2, oz - 1, baseY + 1, Material.CHEST);
+                    cityAdd(spots, materials, world, ox, oz - 1, baseY + 1, Material.CRAFTING_TABLE);
+                    cityAdd(spots, materials, world, ox - 2, oz + 1, baseY + 1, Material.SPRUCE_STAIRS);
+                    cityAdd(spots, materials, world, ox + 2, oz + 1, baseY + 1, Material.SPRUCE_STAIRS);
+                    cityAdd(spots, materials, world, ox, oz + 1, baseY + 1, Material.OAK_FENCE);
+                    cityAdd(spots, materials, world, ox - 3, oz - 2, baseY + 1, Material.BOOKSHELF);
+                    cityLantern(spots, materials, world, ox, oz, baseY + 3);
+                    cityYard(spots, materials, world, ox, oz + 8, baseY, 11, 5);
                 }
-                case 3 -> { // Склад: вытянутое здание с внутренними перегородками.
-                    addCityRect(spots, world, ox, oz, baseY, 8, 4, 1, false);
-                    addCityRect(spots, world, ox, oz, baseY + 1, 8, 4, 1, false);
-                    for (int x : new int[]{-2, 2}) {
-                        for (int z = -1; z <= 1; z++) addCityBlock(spots, world, ox + x, oz + z, baseY + 1);
-                    }
-                    addCityRect(spots, world, ox, oz, baseY + 2, 8, 4, 0, true);
-                }
-                case 4 -> { // Ферма: грядки и разделительные дорожки.
+                case 4 -> { // Real crop plot with hydrated rows and planted wheat/carrot/potato
                     for (int x = -5; x <= 5; x++) {
-                        if (x == 0) continue;
-                        for (int z = -3; z <= 3; z++) {
-                            if (z == -3 || z == 3) addCityBlock(spots, world, ox + x, oz + z, baseY);
+                        for (int z = -4; z <= 4; z++) {
+                            int ax = ox + x, az = oz + z;
+                            if (x == 0) {
+                                cityAdd(spots, materials, world, ax, az, baseY, Material.WATER);
+                            } else if (Math.abs(x) == 5 || Math.abs(z) == 4) {
+                                cityAdd(spots, materials, world, ax, az, baseY, Material.OAK_FENCE);
+                            } else {
+                                cityAdd(spots, materials, world, ax, az, baseY, Material.FARMLAND);
+                                Location crop = new Location(world, ax, baseY + 1, az);
+                                spots.add(crop); materials.put(crop, Material.WHEAT);
+                                states.put(crop, "minecraft:wheat[age=0]");
+                            }
                         }
                     }
-                    for (int z = -2; z <= 2; z++) {
-                        addCityBlock(spots, world, ox - 3, oz + z, baseY);
-                        addCityBlock(spots, world, ox + 3, oz + z, baseY);
+                    cityAdd(spots, materials, world, ox + 6, oz, baseY, Material.COMPOSTER);
+                    cityAdd(spots, materials, world, ox + 6, oz + 1, baseY, Material.BARREL);
+                    cityPath(spots, materials, world, ox, oz + 5, baseY, 3);
+                }
+                case 5 -> { // Mine entrance with timber supports and storage
+                    cityFloor(spots, materials, world, ox, oz, baseY, 7, 5, Material.COBBLED_DEEPSLATE);
+                    for (int y = 1; y <= 4; y++) {
+                        cityAdd(spots, materials, world, ox - 2, oz - 2, baseY + y, Material.SPRUCE_LOG);
+                        cityAdd(spots, materials, world, ox + 2, oz - 2, baseY + y, Material.SPRUCE_LOG);
+                        cityAdd(spots, materials, world, ox - 2, oz + 2, baseY + y, Material.SPRUCE_LOG);
+                        cityAdd(spots, materials, world, ox + 2, oz + 2, baseY + y, Material.SPRUCE_LOG);
                     }
+                    cityAdd(spots, materials, world, ox, oz - 2, baseY + 1, Material.RAIL);
+                    cityAdd(spots, materials, world, ox, oz - 2, baseY + 2, Material.RAIL);
+                    cityAdd(spots, materials, world, ox - 1, oz + 2, baseY + 1, Material.BARREL);
+                    cityAdd(spots, materials, world, ox + 1, oz + 2, baseY + 1, Material.CHEST);
+                    cityLantern(spots, materials, world, ox, oz, baseY + 3);
                 }
-                case 5 -> { // Небольшая шахтная постройка с входным навесом и опорами.
-                    addCityRect(spots, world, ox, oz, baseY, 5, 5, 2, false);
-                    for (int x = -1; x <= 1; x++) addCityBlock(spots, world, ox + x, oz - 3, baseY + 2);
+                case 7 -> { // Forge / workshop
+                    cityFloor(spots, materials, world, ox, oz, baseY, 7, 7, Material.STONE_BRICKS);
+                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 7, 7, 4,
+                            Material.BRICKS, Material.STONE_BRICK_WALL, true);
+                    cityDoor(spots, materials, states, world, ox, oz + 3, baseY + 1, Material.IRON_DOOR, "south");
+                    cityRoof(spots, materials, world, ox, oz, baseY + 4, 7, 7, Material.STONE_BRICK_STAIRS, Material.BRICKS);
+                    cityAdd(spots, materials, world, ox - 1, oz - 1, baseY + 1, Material.FURNACE);
+                    cityAdd(spots, materials, world, ox, oz - 1, baseY + 1, Material.BLAST_FURNACE);
+                    cityAdd(spots, materials, world, ox + 1, oz - 1, baseY + 1, Material.ANVIL);
+                    cityAdd(spots, materials, world, ox - 2, oz + 1, baseY + 1, Material.CHEST);
+                    cityAdd(spots, materials, world, ox + 2, oz + 1, baseY + 1, Material.BARREL);
+                    cityLantern(spots, materials, world, ox, oz, baseY + 3);
                 }
-                case 6 -> { // Магазин/склад с открытым входом.
-                    addCityRect(spots, world, ox, oz, baseY, 6, 5, 2, false);
-                    addCityRect(spots, world, ox, oz, baseY + 3, 6, 5, 0, true);
-                }
-                case 7 -> { // Кузница: компактный корпус и дымовая труба.
-                    addCityRect(spots, world, ox, oz, baseY, 5, 5, 2, false);
-                    for (int y = 1; y <= 4; y++) addCityBlock(spots, world, ox + 2, oz + 2, baseY + y);
-                }
-                case 8 -> { // Мастерская ремонта: длинное помещение.
-                    addCityRect(spots, world, ox, oz, baseY, 7, 4, 2, false);
-                    addCityRect(spots, world, ox, oz, baseY + 3, 7, 4, 0, true);
-                }
-                default -> { // Сторожевая башня: квадратная опора, высокие углы и верхняя площадка.
-                    for (int y = 0; y <= 5; y++) {
-                        addCityBlock(spots, world, ox - 2, oz - 2, baseY + y);
-                        addCityBlock(spots, world, ox + 2, oz - 2, baseY + y);
-                        addCityBlock(spots, world, ox - 2, oz + 2, baseY + y);
-                        addCityBlock(spots, world, ox + 2, oz + 2, baseY + y);
+                case 8 -> { // Portal courtyard (obsidian frame, open center, safe access)
+                    cityFloor(spots, materials, world, ox, oz, baseY, 9, 9, Material.STONE_BRICKS);
+                    for (int y = 0; y <= 4; y++) {
+                        cityAdd(spots, materials, world, ox - 2, oz, baseY + y, Material.OBSIDIAN);
+                        cityAdd(spots, materials, world, ox + 2, oz, baseY + y, Material.OBSIDIAN);
                     }
-                    addCityRect(spots, world, ox, oz, baseY + 5, 5, 5, 0, true);
+                    for (int x = -1; x <= 1; x++) {
+                        cityAdd(spots, materials, world, ox + x, oz, baseY, Material.OBSIDIAN);
+                        cityAdd(spots, materials, world, ox + x, oz, baseY + 4, Material.OBSIDIAN);
+                    }
+                    cityAdd(spots, materials, world, ox - 4, oz + 3, baseY + 1, Material.CHEST);
+                    cityAdd(spots, materials, world, ox + 4, oz + 3, baseY + 1, Material.BARREL);
+                    cityLantern(spots, materials, world, ox - 3, oz - 2, baseY + 2);
+                    cityLantern(spots, materials, world, ox + 3, oz - 2, baseY + 2);
+                }
+                default -> { // Complete perimeter wall with one controlled gate and four towers
+                    int wallRadius = 40;
+                    for (int degree = 0; degree < 360; degree++) {
+                        double a = Math.toRadians(degree);
+                        int x = ox + (int)Math.round(Math.cos(a) * wallRadius);
+                        int z = oz + (int)Math.round(Math.sin(a) * wallRadius);
+                        boolean gate = Math.abs(x - ox) <= 2 && z > oz + wallRadius - 2;
+                        if (gate) continue;
+                        for (int y = 0; y <= 4; y++) {
+                            Material wallMat = y == 0 ? Material.STONE_BRICKS : (y == 4 ? Material.STONE_BRICK_WALL : Material.MOSSY_STONE_BRICKS);
+                            cityAdd(spots, materials, world, x, z, baseY + y, wallMat);
+                        }
+                    }
+                    // Gate piers and a deliberately open 5-block passage for NPC navigation.
+                    for (int side : new int[]{-3, 3}) {
+                        for (int y = 0; y <= 4; y++) cityAdd(spots, materials, world, ox + side, oz + wallRadius, baseY + y, Material.CHISELED_STONE_BRICKS);
+                        cityAdd(spots, materials, world, ox + side, oz + wallRadius - 1, baseY + 1, Material.LANTERN);
+                    }
+                    for (int[] tower : new int[][]{{0,-wallRadius},{wallRadius,0},{-wallRadius,0}}) {
+                        for (int y = 0; y <= 6; y++) {
+                            cityAdd(spots, materials, world, ox + tower[0] - 2, oz + tower[1] - 2, baseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, ox + tower[0] + 2, oz + tower[1] - 2, baseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, ox + tower[0] - 2, oz + tower[1] + 2, baseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, ox + tower[0] + 2, oz + tower[1] + 2, baseY + y, Material.STONE_BRICKS);
+                        }
+                        cityFloor(spots, materials, world, ox + tower[0], oz + tower[1], baseY + 6, 5, 5, Material.SPRUCE_PLANKS);
+                    }
+                    cityPath(spots, materials, world, ox, oz + wallRadius - 3, baseY, 5);
                 }
             }
+
             CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null,
                     Math.max(1, spots.size()), spots);
-            if (type == 6 || type == 7 || type == 8) {
-                Location workstation = new Location(world, ox, baseY + 1, oz);
-                Material stationBlock = type == 6 ? Material.BARREL : (type == 7 ? Material.FURNACE : Material.ANVIL);
-                spots.add(workstation);
-                task.plannedMaterials.put(workstation, stationBlock);
+            task.plannedMaterials.putAll(materials);
+            task.plannedBlockData.putAll(states);
+            // Beds are real paired blocks, not decorative single blocks.
+            if (type == 1 || type == 2) {
+                Location bedFoot = new Location(world, ox - 1, baseY + 1, oz - 2);
+                Location bedHead = new Location(world, ox, baseY + 1, oz - 2);
+                task.plannedBlockData.put(bedFoot, "minecraft:red_bed[facing=east,part=foot,occupied=false]");
+                task.plannedBlockData.put(bedHead, "minecraft:red_bed[facing=east,part=head,occupied=false]");
             }
             return task;
         }
 
-        private void addCityBlock(List<Location> spots, World world, int x, int z, int y) {
-            spots.add(new Location(world, x, y, z));
+        private void cityAdd(List<Location> spots, Map<Location, Material> mats, World w,
+                             int x, int z, int y, Material material) {
+            Location l = new Location(w, x, y, z);
+            spots.add(l);
+            mats.put(l, material);
         }
 
-        private void addCityRect(List<Location> spots, World world, int cx, int cz, int y,
-                                 int width, int depth, int wallHeight, boolean filledRoof) {
-            int halfW = width / 2;
-            int halfD = depth / 2;
-            if (wallHeight > 0) {
-                for (int level = 0; level < wallHeight; level++) {
-                    for (int x = -halfW; x <= halfW; x++) {
-                        addCityBlock(spots, world, cx + x, cz - halfD, y + level);
-                        addCityBlock(spots, world, cx + x, cz + halfD, y + level);
-                    }
-                    for (int z = -halfD + 1; z < halfD; z++) {
-                        addCityBlock(spots, world, cx - halfW, cz + z, y + level);
-                        addCityBlock(spots, world, cx + halfW, cz + z, y + level);
-                    }
+        private void cityFloor(List<Location> spots, Map<Location, Material> mats, World w,
+                               int cx, int cz, int y, int width, int depth, Material material) {
+            for (int x = -width / 2; x <= width / 2; x++)
+                for (int z = -depth / 2; z <= depth / 2; z++) cityAdd(spots, mats, w, cx + x, cz + z, y, material);
+        }
+
+        private void cityRoomWalls(List<Location> spots, Map<Location, Material> mats, Map<Location, String> states,
+                                   World w, int cx, int cz, int y, int width, int depth, int height,
+                                   Material wall, Material corner, boolean leaveDoor) {
+            int hw = width / 2, hd = depth / 2;
+            for (int level = 1; level <= height; level++) {
+                for (int x = -hw; x <= hw; x++) {
+                    if (!(leaveDoor && x == 0)) cityAdd(spots, mats, w, cx + x, cz + hd, y + level, wall);
+                    cityAdd(spots, mats, w, cx + x, cz - hd, y + level, wall);
+                }
+                for (int z = -hd + 1; z < hd; z++) {
+                    cityAdd(spots, mats, w, cx - hw, cz + z, y + level, wall);
+                    cityAdd(spots, mats, w, cx + hw, cz + z, y + level, wall);
                 }
             }
-            if (filledRoof) {
-                for (int x = -halfW; x <= halfW; x++) {
-                    for (int z = -halfD; z <= halfD; z++) {
-                        addCityBlock(spots, world, cx + x, cz + z, y);
-                    }
+            for (int x : new int[]{-hw, hw}) for (int z : new int[]{-hd, hd})
+                for (int level = 1; level <= height; level++) cityAdd(spots, mats, w, cx + x, cz + z, y + level, corner);
+        }
+
+        private void cityWindows(List<Location> spots, Map<Location, Material> mats, World w,
+                                 int cx, int cz, int y, int width, int depth) {
+            int hw = width / 2, hd = depth / 2;
+            for (int x : new int[]{-hw + 2, hw - 2}) {
+                cityAdd(spots, mats, w, cx + x, cz - hd, y + 2, Material.GLASS_PANE);
+                cityAdd(spots, mats, w, cx + x, cz + hd, y + 2, Material.GLASS_PANE);
+            }
+            cityAdd(spots, mats, w, cx - hw, cz, y + 2, Material.GLASS_PANE);
+            cityAdd(spots, mats, w, cx + hw, cz, y + 2, Material.GLASS_PANE);
+        }
+
+        private void cityDoor(List<Location> spots, Map<Location, Material> mats, Map<Location, String> states,
+                              World w, int x, int z, int y, Material door, String facing) {
+            Location lower = new Location(w, x, y, z);
+            Location upper = new Location(w, x, y + 1, z);
+            spots.add(lower); mats.put(lower, door);
+            states.put(lower, "minecraft:" + door.name().toLowerCase(Locale.ROOT) + "[facing=" + facing + ",half=lower,hinge=left,open=false,powered=false]");
+            spots.add(upper); mats.put(upper, door);
+            states.put(upper, "minecraft:" + door.name().toLowerCase(Locale.ROOT) + "[facing=" + facing + ",half=upper,hinge=left,open=false,powered=false]");
+        }
+
+        private void cityRoof(List<Location> spots, Map<Location, Material> mats, World w,
+                              int cx, int cz, int y, int width, int depth, Material stair, Material ridge) {
+            for (int x = -width / 2; x <= width / 2; x++) {
+                for (int z : new int[]{-depth / 2, depth / 2}) cityAdd(spots, mats, w, cx + x, cz + z, y, stair);
+            }
+            for (int x = -width / 2; x <= width / 2; x++)
+                for (int z = -depth / 2 + 1; z < depth / 2; z++) cityAdd(spots, mats, w, cx + x, cz + z, y + 1, ridge);
+        }
+
+        private void cityGableRoof(List<Location> spots, Map<Location, Material> mats, World w,
+                                   int cx, int cz, int y, int width, int depth, Material stair, Material ridge) {
+            int hw = width / 2, hd = depth / 2;
+            for (int step = 0; step < 3; step++) {
+                int z1 = -hd + step, z2 = hd - step;
+                for (int x = -hw; x <= hw; x++) {
+                    cityAdd(spots, mats, w, cx + x, cz + z1, y + step, stair);
+                    cityAdd(spots, mats, w, cx + x, cz + z2, y + step, stair);
                 }
             }
+            for (int x = -hw; x <= hw; x++) cityAdd(spots, mats, w, cx + x, cz, y + 3, ridge);
+        }
+
+        private void cityInterior(List<Location> spots, Map<Location, Material> mats, World w,
+                                  int cx, int cz, int y, boolean hall) {
+            cityAdd(spots, mats, w, cx - 2, cz - 1, y + 1, Material.CHEST);
+            cityAdd(spots, mats, w, cx + 2, cz - 1, y + 1, Material.BARREL);
+            cityAdd(spots, mats, w, cx - 2, cz + 1, y + 1, Material.BOOKSHELF);
+            cityAdd(spots, mats, w, cx + 2, cz + 1, y + 1, Material.CRAFTING_TABLE);
+            cityAdd(spots, mats, w, cx, cz - 2, y + 1, Material.RED_CARPET);
+            cityAdd(spots, mats, w, cx, cz + 2, y + 1, Material.LANTERN);
+            if (!hall) {
+                Location foot = new Location(w, cx - 1, y + 1, cz - 2);
+                Location head = new Location(w, cx, y + 1, cz - 2);
+                spots.add(foot); mats.put(foot, Material.RED_BED);
+                spots.add(head); mats.put(head, Material.RED_BED);
+                // Correct two-block bed halves and facing are applied by BuilderAI.
+                // The exact part property is kept in the task state map by the caller below.
+            } else {
+                cityAdd(spots, mats, w, cx - 3, cz, y + 1, Material.SPRUCE_STAIRS);
+                cityAdd(spots, mats, w, cx + 3, cz, y + 1, Material.SPRUCE_STAIRS);
+            }
+        }
+
+        private void cityYard(List<Location> spots, Map<Location, Material> mats, World w,
+                              int cx, int cz, int y, int width, int depth) {
+            int hw = width / 2, hd = depth / 2;
+            for (int x = -hw; x <= hw; x++) {
+                cityAdd(spots, mats, w, cx + x, cz - hd, y, Material.OAK_FENCE);
+                cityAdd(spots, mats, w, cx + x, cz + hd, y, Material.OAK_FENCE);
+            }
+            for (int z = -hd + 1; z < hd; z++) {
+                cityAdd(spots, mats, w, cx - hw, cz + z, y, Material.OAK_FENCE);
+                cityAdd(spots, mats, w, cx + hw, cz + z, y, Material.OAK_FENCE);
+            }
+            cityAdd(spots, mats, w, cx, cz + hd, y, Material.OAK_FENCE_GATE);
+            cityAdd(spots, mats, w, cx - hw + 1, cz - hd + 1, y + 1, Material.FLOWER_POT);
+            cityAdd(spots, mats, w, cx + hw - 1, cz - hd + 1, y + 1, Material.POPPY);
+            cityAdd(spots, mats, w, cx + hw - 1, cz + hd - 1, y + 1, Material.LANTERN);
+        }
+
+        private void cityPath(List<Location> spots, Map<Location, Material> mats, World w,
+                              int cx, int cz, int y, int width) {
+            for (int z = -4; z <= 4; z++) for (int x = -width / 2; x <= width / 2; x++)
+                cityAdd(spots, mats, w, cx + x, cz + z, y, (z % 3 == 0 ? Material.STONE_BRICKS : Material.DIRT_PATH));
+        }
+
+        private void cityLantern(List<Location> spots, Map<Location, Material> mats, World w,
+                                 int x, int z, int y) {
+            cityAdd(spots, mats, w, x, z, y, Material.CHAIN);
+            cityAdd(spots, mats, w, x, z, y + 1, Material.LANTERN);
         }
 
         private void clearAssignments() {
@@ -7214,6 +7914,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (targetBlock.getType().isAir() || targetBlock.isLiquid() || task.kind == CivilTaskKind.REPAIR_STRUCTURE) {
                 if (botMayChange(bot, targetBlock, placementMaterial)) {
                     targetBlock.setType(placementMaterial, false);
+                    String blockState = task.plannedBlockData.get(spot);
+                    if (blockState != null) {
+                        try {
+                            targetBlock.setBlockData(Bukkit.createBlockData(blockState), false);
+                        } catch (IllegalArgumentException invalidState) {
+                            getLogger().warning("Invalid city block state '" + blockState + "': " + invalidState.getMessage());
+                        }
+                    }
                     bot.swingMainHand();
                     bot.getWorld().playSound(spot, Sound.BLOCK_STONE_PLACE, 0.8f, 1.0f);
                     task.completedCount++;
@@ -8148,7 +8856,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                       @NotNull String alias, @NotNull String[] args) {
         if (args.length == 1) {
-            List<String> root = new ArrayList<>(List.of("info", "balance", "economy", "admin", "rod", "add", "off", "list", "tp", "totem", "leader", "shulker", "creategroup", "deletegroup", "group"));
+            List<String> root = new ArrayList<>(List.of("info", "balance", "economy", "village", "admin", "rod", "add", "off", "list", "tp", "totem", "leader", "shulker", "creategroup", "deletegroup", "group"));
             if (isStrictLeaderPlayer(sender)) root.add("bot");
             String p = args[0].toLowerCase(Locale.ROOT);
             return root.stream().filter(s -> s.startsWith(p)).sorted().toList();
