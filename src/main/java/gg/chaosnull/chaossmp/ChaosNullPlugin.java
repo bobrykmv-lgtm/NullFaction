@@ -3546,6 +3546,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             reconSystem.stepRecon(bot, owner, data, task, now);
             return;
         }
+        if (task.leaderDirected && data.cityBuildNotBeforeMs > now) {
+            stopHorizontalVelocity(bot);
+            return;
+        }
         if (task.deliverToLeader && task.isComplete()) {
             boolean delivered = resourceTransfer.deliverTaskItemsToLeader(bot, data, owner, task.focusMaterial, now);
             if (delivered) {
@@ -3576,6 +3580,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!acted) {
             releaseHeldActionItem(bot, data);
             data.activeCivilTask = null;
+            data.cityBuildNotBeforeMs = 0L;
             followOwnerInNeatRows(bot, owner, data, now);
         }
     }
@@ -4465,6 +4470,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         long lastPearlMs;
         long lastDigMs;
         long lastWorkStepMs;
+        long cityBuildNotBeforeMs;
         long lastRequestMs;
         long lastTradeMs;
         long lastLeaderChatMs;
@@ -6519,7 +6525,13 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (leader == null || !leader.isOnline()) return;
             leader.sendMessage(Component.text("========== NULL CITY: ОБЩИЙ ПРОЕКТ ==========", NamedTextColor.GOLD));
             leader.sendMessage(Component.text("Участников: " + proposals.size() + " | Секторов: " + surveyPoints.size(), NamedTextColor.GRAY));
-            leader.sendMessage(Component.text("Нулловцы сравнили предложения и сформировали единый проект:", NamedTextColor.YELLOW));
+            leader.sendMessage(Component.text("Индивидуальные предложения нулловцев:", NamedTextColor.YELLOW));
+            for (Map.Entry<UUID, String> proposal : proposals.entrySet()) {
+                NullBot botData = activeBots.get(proposal.getKey());
+                String botName = botData != null ? botData.personaName : "NULL";
+                leader.sendMessage(Component.text("• " + botName + ": " + proposal.getValue(), NamedTextColor.GRAY));
+            }
+            leader.sendMessage(Component.text("После обсуждения они сформировали общий проект:", NamedTextColor.YELLOW));
             leader.sendMessage(Component.text("1. Центральная площадь и ратуша", NamedTextColor.WHITE));
             leader.sendMessage(Component.text("2. Жилые кварталы, разделенные дорогами", NamedTextColor.WHITE));
             leader.sendMessage(Component.text("3. Мастерские и складской район", NamedTextColor.WHITE));
@@ -6569,51 +6581,127 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 assignments.put(data.botId, zone);
                 data.temporaryProfession = Profession.BUILDERS;
                 data.freeMode = false;
+                // Не стартуем всем составом в один тик: каждый получает своё окно начала работ.
+                data.cityBuildNotBeforeMs = System.currentTimeMillis() + (index * 7_000L);
                 data.activeCivilTask = createCityTask(bot, data, index, zone);
-                data.recordAction("Получил городской участок: " + zone);
+                data.recordAction("Получил отдельный городской проект: " + zone);
                 bot.setAI(true);
+                leader.sendMessage(Component.text("• " + data.personaName + " — участок «" + zone + "», старт через " + (index * 7) + " сек.", NamedTextColor.GRAY));
                 assigned++;
                 index++;
             }
-            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. Участки распределены между " + assigned + " нулловцами. Они начинают строить раздельно.", NamedTextColor.GREEN));
-            leader.sendMessage(Component.text("Важно: для реального строительства каждому боту нужны блоки в его рюкзаке. Если материалов не хватит, бот остановит свой участок, а не создаст блоки из воздуха.", NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили разные участки и начнут работу по очереди.", NamedTextColor.GREEN));
+            leader.sendMessage(Component.text("Важно: для строительства каждому нужны подходящие блоки в рюкзаке. При нехватке материалов работа остановится.", NamedTextColor.GRAY));
         }
 
         private CivilTask createCityTask(Zombie bot, NullBot data, int index, String zone) {
             List<Location> spots = new ArrayList<>();
-            double angle = index * 2.399963229728653;
-            double radius = 8.0 + Math.sqrt(index) * 4.5;
-            Location origin = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
             World world = center.getWorld();
-            // Небольшой отдельный домик: два слоя стен по периметру 4x4 и крыша.
-            for (int layer = 0; layer < 2; layer++) {
-                for (int x = 0; x < 4; x++) {
-                    for (int z = 0; z < 4; z++) {
-                        if (x != 0 && x != 3 && z != 0 && z != 3) continue;
-                        double bx = origin.getX() + x - 1.5;
-                        double bz = origin.getZ() + z - 1.5;
-                        int y = (int) Math.floor(resolveGroundY(world, bx, bz, center.getY())) + layer;
-                        spots.add(new Location(world, bx, y, bz));
+            double angle = index * 2.399963229728653;
+            double radius = 12.0 + Math.sqrt(index) * 7.0;
+            Location origin = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            int ox = origin.getBlockX();
+            int oz = origin.getBlockZ();
+            int baseY = (int) Math.floor(resolveGroundY(world, ox, oz, center.getY()));
+            int type = Math.floorMod(index, 6);
+
+            // Каждый тип участка имеет собственную геометрию: не одинаковые квадраты.
+            switch (type) {
+                case 0 -> { // Небольшая ратуша: прямоугольный фундамент, угловые стойки и ступенчатая крыша.
+                    addCityRect(spots, world, ox, oz, baseY, 7, 5, 0, true);
+                    for (int y = 1; y <= 3; y++) {
+                        addCityBlock(spots, world, ox - 3, oz - 2, baseY + y);
+                        addCityBlock(spots, world, ox + 3, oz - 2, baseY + y);
+                        addCityBlock(spots, world, ox - 3, oz + 2, baseY + y);
+                        addCityBlock(spots, world, ox + 3, oz + 2, baseY + y);
+                    }
+                    addCityRect(spots, world, ox, oz, baseY + 4, 5, 3, 0, true);
+                }
+                case 1 -> { // Жилой дом: стены с дверным проёмом и крыша.
+                    addCityRect(spots, world, ox, oz, baseY, 5, 5, 1, false);
+                    addCityRect(spots, world, ox, oz, baseY + 1, 5, 5, 1, false);
+                    addCityRect(spots, world, ox, oz, baseY + 2, 5, 5, 0, true);
+                }
+                case 2 -> { // Дорога: длинная полоса с боковыми фонарными столбами.
+                    for (int x = -7; x <= 7; x++) {
+                        addCityBlock(spots, world, ox + x, oz, baseY);
+                        if (x % 4 == 0) {
+                            addCityBlock(spots, world, ox + x, oz - 2, baseY);
+                            addCityBlock(spots, world, ox + x, oz + 2, baseY);
+                            addCityBlock(spots, world, ox + x, oz - 2, baseY + 1);
+                            addCityBlock(spots, world, ox + x, oz + 2, baseY + 1);
+                        }
+                    }
+                }
+                case 3 -> { // Склад: вытянутое здание с внутренними перегородками.
+                    addCityRect(spots, world, ox, oz, baseY, 8, 4, 1, false);
+                    addCityRect(spots, world, ox, oz, baseY + 1, 8, 4, 1, false);
+                    for (int x : new int[]{-2, 2}) {
+                        for (int z = -1; z <= 1; z++) addCityBlock(spots, world, ox + x, oz + z, baseY + 1);
+                    }
+                    addCityRect(spots, world, ox, oz, baseY + 2, 8, 4, 0, true);
+                }
+                case 4 -> { // Ферма: грядки и разделительные дорожки.
+                    for (int x = -5; x <= 5; x++) {
+                        if (x == 0) continue;
+                        for (int z = -3; z <= 3; z++) {
+                            if (z == -3 || z == 3) addCityBlock(spots, world, ox + x, oz + z, baseY);
+                        }
+                    }
+                    for (int z = -2; z <= 2; z++) {
+                        addCityBlock(spots, world, ox - 3, oz + z, baseY);
+                        addCityBlock(spots, world, ox + 3, oz + z, baseY);
+                    }
+                }
+                default -> { // Сторожевая башня: квадратная опора, высокие углы и верхняя площадка.
+                    for (int y = 0; y <= 5; y++) {
+                        addCityBlock(spots, world, ox - 2, oz - 2, baseY + y);
+                        addCityBlock(spots, world, ox + 2, oz - 2, baseY + y);
+                        addCityBlock(spots, world, ox - 2, oz + 2, baseY + y);
+                        addCityBlock(spots, world, ox + 2, oz + 2, baseY + y);
+                    }
+                    addCityRect(spots, world, ox, oz, baseY + 5, 5, 5, 0, true);
+                }
+            }
+            CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null,
+                    Math.max(1, spots.size()), spots);
+            return task;
+        }
+
+        private void addCityBlock(List<Location> spots, World world, int x, int z, int y) {
+            spots.add(new Location(world, x, y, z));
+        }
+
+        private void addCityRect(List<Location> spots, World world, int cx, int cz, int y,
+                                 int width, int depth, int wallHeight, boolean filledRoof) {
+            int halfW = width / 2;
+            int halfD = depth / 2;
+            if (wallHeight > 0) {
+                for (int level = 0; level < wallHeight; level++) {
+                    for (int x = -halfW; x <= halfW; x++) {
+                        addCityBlock(spots, world, cx + x, cz - halfD, y + level);
+                        addCityBlock(spots, world, cx + x, cz + halfD, y + level);
+                    }
+                    for (int z = -halfD + 1; z < halfD; z++) {
+                        addCityBlock(spots, world, cx - halfW, cz + z, y + level);
+                        addCityBlock(spots, world, cx + halfW, cz + z, y + level);
                     }
                 }
             }
-            for (int x = 0; x < 4; x++) {
-                for (int z = 0; z < 4; z++) {
-                    double bx = origin.getX() + x - 1.5;
-                    double bz = origin.getZ() + z - 1.5;
-                    int y = (int) Math.floor(resolveGroundY(world, bx, bz, center.getY())) + 2;
-                    spots.add(new Location(world, bx, y, bz));
+            if (filledRoof) {
+                for (int x = -halfW; x <= halfW; x++) {
+                    for (int z = -halfD; z <= halfD; z++) {
+                        addCityBlock(spots, world, cx + x, cz + z, y);
+                    }
                 }
             }
-            int count = spots.size();
-            CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null, count, spots);
-            return task;
         }
 
         private void clearAssignments() {
             for (NullBot data : activeBots.values()) {
                 if (data.activeCivilTask != null && data.activeCivilTask.leaderDirected) data.activeCivilTask = null;
                 data.temporaryProfession = null;
+                data.cityBuildNotBeforeMs = 0L;
                 data.wanderTarget = null;
             }
         }
