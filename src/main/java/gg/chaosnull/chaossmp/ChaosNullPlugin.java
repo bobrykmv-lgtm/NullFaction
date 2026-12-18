@@ -1417,15 +1417,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (victim instanceof Player pVictim && isStrictLeaderPlayer(pVictim)) {
             UUID ownerId = pVictim.getUniqueId();
             if (attacker != null && canBotAttackEntity(attacker, ownerId)) {
+                // Защита лидера не зависит от типа оружия: учитываем любой
+                // фактически нанесённый урон от живого существа (моб, игрок,
+                // приручённое животное или стрелок снаряда).
                 double finalDamage = event.getFinalDamage();
-                boolean swordHit = isAttackedWithSword(attacker);
-                if (swordHit && finalDamage > MIN_SWORD_DAMAGE_FOR_AUTO_AGGRO) {
-                    battlefieldMemory.recordEnemySeen(attacker, weaponName, maceAttack, System.currentTimeMillis());
-                    battlefieldMemory.recordDangerSpot(pVictim.getLocation(), "Атака мечом на лидера от " + attacker.getName(), System.currentTimeMillis());
-                    if (rulesSystem.getBoolean("leader_attack_priority", true) || rulesSystem.getBoolean("leader_combat_protection", true)) {
-                        assignTargetToActiveLeaderBots(ownerId, attacker, maceAttack);
-                        commanderSystem.announceDefenseOrder(ownerId, attacker);
-                    }
+                if (finalDamage > 0.0
+                        && (rulesSystem.getBoolean("leader_attack_priority", true)
+                        || rulesSystem.getBoolean("leader_combat_protection", true))) {
+                    long now = System.currentTimeMillis();
+                    battlefieldMemory.recordEnemySeen(attacker, weaponName, maceAttack, now);
+                    battlefieldMemory.recordDangerSpot(pVictim.getLocation(),
+                            "Атака на лидера от " + attacker.getName(), now);
+                    assignTargetToActiveLeaderBots(ownerId, attacker, maceAttack);
+                    commanderSystem.announceDefenseOrder(ownerId, attacker);
                 }
             }
             return;
@@ -1434,8 +1438,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             UUID ownerId = resolveOwnerForAlly();
             if (ownerId != null && attacker != null && canBotAttackEntity(attacker, ownerId)) {
                 battlefieldMemory.recordAllyDanger(allyPlayer.getLocation(), System.currentTimeMillis());
-                if (rulesSystem.getBoolean("bots_protect_allies", true) && rulesSystem.getBoolean("combat_assist_bots", true)
-                        && rulesSystem.getBoolean("combat_auto_target", false)) {
+                if (event.getFinalDamage() > 0.0
+                        && rulesSystem.getBoolean("bots_protect_allies", true)
+                        && rulesSystem.getBoolean("combat_assist_bots", true)) {
                     assignTargetToActiveLeaderBots(ownerId, attacker, maceAttack);
                 }
             }
@@ -1446,7 +1451,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (victimBot != null && !victimBot.isStopped() && attacker != null && canBotAttackEntity(attacker, victimBot.ownerId)) {
             victimBot.lastMaceThreatMs = maceAttack ? System.currentTimeMillis() : victimBot.lastMaceThreatMs;
             battlefieldMemory.recordAllyDanger(victim.getLocation(), System.currentTimeMillis());
-            if (rulesSystem.getBoolean("combat_assist_bots", true) && rulesSystem.getBoolean("combat_auto_target", false)) {
+            if (event.getFinalDamage() > 0.0
+                    && rulesSystem.getBoolean("combat_assist_bots", true)) {
                 assignTargetToActiveLeaderBots(victimBot.ownerId, attacker, maceAttack);
             }
         }
