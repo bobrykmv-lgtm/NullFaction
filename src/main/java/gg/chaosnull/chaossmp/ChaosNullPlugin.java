@@ -7008,7 +7008,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
             leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 10 строительных этапов распределен между ними.", NamedTextColor.GREEN));
-            leader.sendMessage(Component.text("Важно: для строительства каждому нужны подходящие блоки в рюкзаке. При нехватке материалов работа остановится.", NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("Строительный запас: виртуально бесконечный. Боты не расходуют предметы из инвентаря; темп строительства ускорен.", NamedTextColor.AQUA));
         }
 
         private CivilTask createCityTask(Zombie bot, NullBot data, int index, String zone) {
@@ -7155,21 +7155,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final class BuilderAI {
         boolean stepBuild(Zombie bot, Player owner, NullBot data, CivilTask task, long now) {
             if (task.isComplete()) return false;
-            if (now - data.lastWorkStepMs < 450L) return true;
+            if (now - data.lastWorkStepMs < 90L) return true;
             data.lastWorkStepMs = now;
 
+            // Бесконечный виртуальный строительный запас: ресурсы не забираются из инвентаря NPC.
             Material blockMat = pickBuildMaterial(data, task.focusMaterial);
-            if (blockMat == null) {
-                if (now - data.lastRequestMs > 12_000L) {
-                    data.lastRequestMs = now;
-                    DigitalPacket request = digitalEncoder.encodeLeaderCommand(data.personaName, Profession.GATHERERS,
-                            CivilTaskKind.GATHER_IRON, Material.COBBLESTONE, 32,
-                            "RESOURCE_REQUEST|BASE_BUILD|COBBLESTONE_OR_PLANKS|32");
-                    data.lastLeaderDigits = request.numericCipher();
-                    data.recordAction("Цифровой запрос ресурсов для продолжения строительства: " + request.numericCipher());
-                }
-                return true; // не забывает схему и не бросает свой участок из-за временной нехватки блоков.
-            }
 
             if (task.plannedSpots.isEmpty()) {
                 // Восстановление схемы из цифровой памяти бота; если данных недостаточно,
@@ -7207,23 +7197,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             Material placementMaterial = task.plannedMaterials.getOrDefault(spot, blockMat);
-            if (data.getItemCount(placementMaterial) <= 0) {
-                if (task.plannedMaterials.containsKey(spot)) {
-                    data.pendingWorkstations.put(spot.clone(), placementMaterial);
-                    task.cursorIndex++;
-                    task.completedCount++;
-                    data.recordAction("Отложил установку " + placementMaterial.name() + " до получения ресурса");
-                    return !task.isComplete();
-                }
-                if (now - data.lastRequestMs > 12_000L) {
-                    data.lastRequestMs = now;
-                    String requestText = "RESOURCE_REQUEST|" + placementMaterial.name() + "|BASE_WORKPLACE";
-                    String requestDigits = encodeLeaderWordsToDigits(requestText, null);
-                    data.lastLeaderDigits = requestDigits;
-                    data.recordAction("Цифровой запрос строительных блоков: " + requestDigits);
-                }
-                return true;
-            }
             Block targetBlock = spot.getBlock();
             if (!targetBlock.getType().isAir() && !targetBlock.isLiquid()
                     && targetBlock.getType() != Material.BEDROCK
@@ -7239,8 +7212,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
             if (targetBlock.getType().isAir() || targetBlock.isLiquid() || task.kind == CivilTaskKind.REPAIR_STRUCTURE) {
-                if (botMayChange(bot, targetBlock, placementMaterial) && data.removeItem(placementMaterial, 1)) {
-                    holdMaterialForAction(bot, data, placementMaterial, 700L, now);
+                if (botMayChange(bot, targetBlock, placementMaterial)) {
                     targetBlock.setType(placementMaterial, false);
                     bot.swingMainHand();
                     bot.getWorld().playSound(spot, Sound.BLOCK_STONE_PLACE, 0.8f, 1.0f);
@@ -7255,7 +7227,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
-            if (now - data.lastWorkStepMs < 1_400L) return false;
+            if (now - data.lastWorkStepMs < 1_000L) return false;
             Material mat = pickBuildMaterial(data, null);
             if (mat == null) return false;
             Block below = bot.getLocation().clone().add(0, -1, 0).getBlock();
@@ -7271,11 +7243,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         private Material pickBuildMaterial(NullBot data, Material focus) {
-            if (focus != null && data.getItemCount(focus) > 0) return focus;
-            for (Material m : List.of(Material.COBBLESTONE, Material.OAK_PLANKS, Material.OAK_LOG, Material.END_STONE)) {
-                if (data.getItemCount(m) > 0) return m;
-            }
-            return null;
+            if (focus != null && focus.isBlock()) return focus;
+            return Material.COBBLESTONE;
         }
 
         private void generateBuildSpots(Zombie bot, Player owner, CivilTask task) {
