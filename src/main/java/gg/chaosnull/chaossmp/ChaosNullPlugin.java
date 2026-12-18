@@ -14,6 +14,7 @@ import java.util.Collection;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -218,6 +219,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
     private final Map<UUID, NullBot> activeBots = new HashMap<>();
+    private final Set<UUID> raidOwners = new HashSet<>();
     private final Map<UUID, Integer> nextStopGroupNumber = new HashMap<>();
     private final Map<UUID, Long> targetCobwebGraceUntilMs = new HashMap<>();
 
@@ -1609,7 +1611,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (message == null || message.isBlank()) return;
         String lower = message.toLowerCase(Locale.ROOT).replace('ё', 'е');
         if (lower.contains("принять") || lower.contains("принять план") || lower.contains("одобряю")
-                || lower.contains("отказать") || lower.contains("отклоняю")) {
+                || lower.contains("отказать") || lower.contains("отклоняю") || lower.contains("отклонить")) {
             Bukkit.getScheduler().runTask(this, () -> {
                 if (nullCitySystem.handleLeaderDecision(speaker, lower)) return;
                 leaderCommandProcessor.processLeaderChat(speaker, message);
@@ -1714,6 +1716,36 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return handleBotCommand((Player) sender, args);
         }
 
+        if (sub.equals("raid")) {
+            if (!isStrictLeaderPlayer(sender)) {
+                sendMsg(sender, "leader-only");
+                return true;
+            }
+            return handleRaidCommand((Player) sender, args);
+        }
+        if (sub.equals("build")) {
+            if (!isStrictLeaderPlayer(sender)) {
+                sendMsg(sender, "leader-only");
+                return true;
+            }
+            Player leader = (Player) sender;
+            if (args.length < 2) {
+                sendBotDirect(leader, "Использование: <white>/chaosnull build base");
+                return true;
+            }
+            if (args[1].equalsIgnoreCase("base")) {
+                nullCitySystem.start(leader);
+            } else if (args[1].equalsIgnoreCase("approve")) {
+                nullCitySystem.handleLeaderDecision(leader, "принять");
+            } else if (args[1].equalsIgnoreCase("decline")) {
+                nullCitySystem.handleLeaderDecision(leader, "отклонить");
+            } else if (args[1].equalsIgnoreCase("cancel")) {
+                nullCitySystem.cancelPlanning(leader);
+            } else {
+                sendBotDirect(leader, "Использование: <white>/chaosnull build base");
+            }
+            return true;
+        }
         if (sub.equals("info")) {
             sendFactionInfo(sender);
             return true;
@@ -2428,6 +2460,55 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }, Math.max(2L, (rodPearlCount / 3L) * 2L + 2L));
     }
 
+    private boolean handleRaidCommand(Player leader, String[] args) {
+        if (args.length < 2) {
+            sendBotDirect(leader, "Использование: <white>/chaosnull raid <start|stop>");
+            return true;
+        }
+        String mode = args[1].toLowerCase(Locale.ROOT);
+        List<NullBot> owned = getBotsByOwner(leader.getUniqueId());
+        if (mode.equals("start")) {
+            int started = 0;
+            for (NullBot data : owned) {
+                if (data.isStopped()) continue;
+                Entity entity = Bukkit.getEntity(data.botId);
+                if (!(entity instanceof Zombie bot) || !bot.isValid() || bot.isDead()) continue;
+                data.stayInBase = false;
+                data.freeMode = false;
+                data.retreatActive = false;
+                data.activeCivilTask = new CivilTask(CivilTaskKind.RAID_GRIEF, true, false, null,
+                        Integer.MAX_VALUE, new ArrayList<>());
+                data.lastLeaderDigits = encodeLeaderWordsToDigits("Начать рейд: поиск целей, добыча и зачистка", null);
+                data.state = BotBehaviorState.FREE;
+                data.recordAction("Получен цифровой приказ: RAID START");
+                bot.setAI(true);
+                started++;
+            }
+            raidOwners.add(leader.getUniqueId());
+            sendBotDirect(leader, "<red><bold>NULL RAID</bold></red> <gray>» <green>Рейд запущен. Активных рейдеров: <white>" + started
+                    + "<green>. Они ищут доступные блоки и добычу, а при угрозе вступают в бой.");
+            return true;
+        }
+        if (mode.equals("stop")) {
+            int stopped = 0;
+            for (NullBot data : owned) {
+                if (data.activeCivilTask != null && isRaidTask(data.activeCivilTask.kind)) {
+                    data.activeCivilTask = null;
+                    data.currentTargetId = null;
+                    data.retreatActive = false;
+                    data.state = data.stayInBase ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+                    data.recordAction("Получен цифровой приказ: RAID STOP");
+                    stopped++;
+                }
+            }
+            raidOwners.remove(leader.getUniqueId());
+            sendBotDirect(leader, "<red><bold>NULL RAID</bold></red> <gray>» <yellow>Рейд остановлен. Отрядов: <white>" + stopped);
+            return true;
+        }
+        sendBotDirect(leader, "Использование: <white>/chaosnull raid <start|stop>");
+        return true;
+    }
+
     private boolean handleBotCommand(Player leader, String[] args) {
         if (args.length < 2) {
             sendMsg(leader, "bot-usage");
@@ -2482,6 +2563,30 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 } else {
                     sendBotDirect(leader, "Использование: <white>/chaosnull bot free [on|off]");
                 }
+            }
+            case "stopinbase" -> {
+                int count = 0;
+                for (NullBot botData : getBotsByOwner(uuid)) {
+                    if (botData.isStopped()) continue;
+                    Entity raw = Bukkit.getEntity(botData.botId);
+                    if (!(raw instanceof Zombie z) || !z.isValid() || z.isDead()) continue;
+                    botData.stayInBase = true;
+                    botData.freeMode = true;
+                    botData.activeCivilTask = null;
+                    botData.cityBuildQueue.clear();
+                    botData.currentTargetId = null;
+                    botData.retreatActive = false;
+                    botData.state = BotBehaviorState.FREE;
+                    if (nullCitySystem.getBaseCenter(uuid) != null) {
+                        botData.baseAnchor = nullCitySystem.getBaseCenter(uuid).clone();
+                    } else {
+                        botData.baseAnchor = z.getLocation().clone();
+                    }
+                    botData.recordAction("Приказ: остаться на базе и выполнять распорядок");
+                    count++;
+                }
+                sendBotDirect(leader, "<green>Режим базы включён для <white>" + count + "<green> ботов. Они не будут возвращаться к вам и продолжат автономные дела.");
+                return true;
             }
             case "stops" -> {
                 List<NullBot> activeUnstopped = getActiveUnstoppedBotsByOwner(uuid);
@@ -3704,14 +3809,32 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!acted) {
             releaseHeldActionItem(bot, data);
             data.activeCivilTask = null;
+            if (!data.cityBuildQueue.isEmpty()) {
+                data.activeCivilTask = data.cityBuildQueue.pollFirst();
+                data.cityBuildNotBeforeMs = now + 1_500L;
+                data.recordAction("Получил следующий этап цифрового макета базы");
+                return;
+            }
             data.cityBuildNotBeforeMs = 0L;
-            followOwnerInNeatRows(bot, owner, data, now);
+            if (data.stayInBase) {
+                data.freeMode = true;
+                data.state = BotBehaviorState.FREE;
+                data.recordAction("Завершил строительные этапы; перешёл на ежедневный маршрут базы");
+                stepDailyBaseRoutine(bot, data, now);
+            } else {
+                followOwnerInNeatRows(bot, owner, data, now);
+            }
         }
     }
 
     private void stepCivilizationAutonomous(Zombie bot, Player owner, NullBot data, long now) {
+        if (data.stayInBase && data.baseAnchor != null && !data.dailyRoute.isEmpty()
+                && stepDailyBaseRoutine(bot, data, now)) {
+            return;
+        }
         if (!rulesSystem.getBoolean("bots_autonomous", true)) {
-            followOwnerInNeatRows(bot, owner, data, now);
+            if (data.stayInBase) wanderNaturallyNearAnchor(bot, owner, data, now);
+            else followOwnerInNeatRows(bot, owner, data, now);
             return;
         }
         itemPickup.stepPickup(bot, data, now);
@@ -3729,9 +3852,58 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
+    private boolean stepDailyBaseRoutine(Zombie bot, NullBot data, long now) {
+        if (data.dailyRoute.isEmpty()) return false;
+        if (!data.pendingWorkstations.isEmpty()) {
+            Map.Entry<Location, Material> pending = data.pendingWorkstations.entrySet().iterator().next();
+            Location station = pending.getKey();
+            Material stationMaterial = pending.getValue();
+            if (data.getItemCount(stationMaterial) > 0 && station.getWorld() != null
+                    && station.getWorld().equals(bot.getWorld())) {
+                if (bot.getLocation().distanceSquared(station) > 2.5 * 2.5) {
+                    moveBotToward(bot, station, 0.23);
+                    return true;
+                }
+                Block stationBlock = station.getBlock();
+                if (!stationBlock.getType().isAir() && !stationBlock.isLiquid()
+                        && botMayChange(bot, stationBlock, Material.AIR)) {
+                    botHarvest(bot, data, stationBlock, stationBlock.getType());
+                    data.recordAction("Расчистил место для рабочего блока " + stationMaterial.name());
+                    return true;
+                }
+                if ((stationBlock.getType().isAir() || stationBlock.isLiquid())
+                        && botMayChange(bot, stationBlock, stationMaterial)
+                        && data.removeItem(stationMaterial, 1)) {
+                    stationBlock.setType(stationMaterial, false);
+                    data.recordAction("Установил рабочий блок " + stationMaterial.name());
+                }
+                data.pendingWorkstations.remove(station);
+                return true;
+            }
+        }
+        if (now < data.nextDailyRouteAtMs) return true;
+        if (data.dailyRouteIndex >= data.dailyRoute.size()) data.dailyRouteIndex = 0;
+        Location stop = data.dailyRoute.get(data.dailyRouteIndex);
+        if (stop.getWorld() == null || !stop.getWorld().equals(bot.getWorld())) return true;
+        if (bot.getLocation().distanceSquared(stop) > 3.0 * 3.0) {
+            bot.setAI(true);
+            moveBotToward(bot, stop, 0.23);
+            return true;
+        }
+        stopHorizontalVelocity(bot);
+        if (now - data.lastWorkStepMs > 8_000L) {
+            data.lastWorkStepMs = now;
+            String[] jobs = {"Проверил шахту и запасы руды", "Проверил магазин и склад", "Работал у кузницы", "Проверил место ремонта снаряжения"};
+            data.recordAction(jobs[Math.floorMod(data.dailyRouteIndex, jobs.length)]);
+            data.dailyRouteIndex = (data.dailyRouteIndex + 1) % data.dailyRoute.size();
+            data.nextDailyRouteAtMs = now + 1_000L;
+        }
+        return true;
+    }
+
     private void wanderNaturallyNearAnchor(Zombie bot, Player owner, NullBot data, long now) {
         World world = bot.getWorld();
-        if (owner != null && owner.isOnline() && owner.getWorld().equals(world)) {
+        if (!data.stayInBase && owner != null && owner.isOnline() && owner.getWorld().equals(world)) {
             if (bot.getLocation().distanceSquared(owner.getLocation()) > 28.0 * 28.0) {
                 bot.setAI(true);
                 moveBotToward(bot, owner.getLocation(), 0.28);
@@ -4489,6 +4661,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         final Material focusMaterial;
         final int targetAmount;
         final List<Location> plannedSpots;
+        final Map<Location, Material> plannedMaterials = new HashMap<>();
         int completedCount;
         int cursorIndex;
 
@@ -4566,6 +4739,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         UUID temporaryLavaTargetId;
 
         boolean freeMode;
+        boolean stayInBase;
+        Location baseAnchor;
+        final List<Location> dailyRoute = new ArrayList<>();
+        final Map<Location, Material> pendingWorkstations = new LinkedHashMap<>();
+        int dailyRouteIndex;
+        long nextDailyRouteAtMs;
+        String blueprintCipher = "";
+        String identityCipher = "";
+        int memoryCapacity = 12;
         boolean secondTeam;
         boolean retreatActive;
         Location retreatDestination;
@@ -4617,6 +4799,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         BotBehaviorState state;
         Profession temporaryProfession;
         CivilTask activeCivilTask;
+        final Deque<CivilTask> cityBuildQueue = new ArrayDeque<>();
         Location wanderTarget;
         long wanderDeadlineMs;
         String lastBattleMemory = "Последняя стычка прошла в напряжении";
@@ -4677,7 +4860,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         void recordAction(String entry) {
             if (entry == null || entry.isBlank()) return;
-            if (actionHistory.size() >= 12) actionHistory.pollFirst();
+            while (actionHistory.size() >= Math.max(12, memoryCapacity)) actionHistory.pollFirst();
             actionHistory.addLast(entry);
         }
 
@@ -6029,6 +6212,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             } else {
                 if (data.activeCivilTask != null && data.activeCivilTask.leaderDirected) {
                     stepDirectedCivilTask(bot, owner, data, now);
+                } else if (data.stayInBase) {
+                    data.freeMode = true;
+                    data.state = BotBehaviorState.FREE;
+                    stepCivilizationAutonomous(bot, owner, data, now);
                 } else {
                     releaseHeldActionItem(bot, data);
                     followOwnerInNeatRows(bot, owner, data, now);
@@ -6556,6 +6743,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         private final Set<UUID> arrived = new HashSet<>();
         private final Map<UUID, String> assignments = new LinkedHashMap<>();
         private boolean reportSent;
+        private int terrainAttempts;
+
+        Location getBaseCenter(UUID ownerId) {
+            return leaderId != null && leaderId.equals(ownerId) && center != null ? center.clone() : null;
+        }
+
+        void cancelPlanning(Player player) {
+            if (leaderId == null || !leaderId.equals(player.getUniqueId()) || phase == Phase.IDLE) {
+                player.sendMessage(Component.text("[NULL CITY] Сейчас нечего отменять.", NamedTextColor.RED));
+                return;
+            }
+            clearAssignments();
+            phase = Phase.IDLE;
+            center = null;
+            player.sendMessage(Component.text("[NULL CITY] Формирование остановлено. Новые участки автоматически искаться не будут.", NamedTextColor.RED));
+        }
 
         void start(Player leader) {
             if (!isStrictLeaderPlayer(leader)) {
@@ -6570,7 +6773,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 leader.sendMessage(Component.text("Планирование города уже выполняется.", NamedTextColor.YELLOW));
                 return;
             }
-            center = leader.getLocation().getBlock().getLocation().add(0.5, 0, 0.5);
+            terrainAttempts = 0;
+            startAt(leader, leader.getLocation().getBlock().getLocation().add(0.5, 0, 0.5));
+        }
+
+        private void startAt(Player leader, Location requestedCenter) {
+            center = requestedCenter.getBlock().getLocation().add(0.5, 0, 0.5);
             leaderId = leader.getUniqueId();
             startedAt = System.currentTimeMillis();
             phaseEndsAt = startedAt + 45_000L;
@@ -6678,15 +6886,40 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 long votes = proposals.values().stream().filter(value -> value.startsWith(theme)).count();
                 leader.sendMessage(Component.text("• " + theme + ": " + votes + " предложений", NamedTextColor.GRAY));
             }
-            leader.sendMessage(Component.text("План ожидает твоего решения. Напиши в чат: ПРИНЯТЬ ПЛАН или ОТКАЗАТЬ.", NamedTextColor.GREEN));
+            leader.sendMessage(Component.text("7. Рабочие зоны: шахта, магазин/склад, кузница и мастерская ремонта.", NamedTextColor.WHITE));
+            leader.sendMessage(Component.text("Макет: компактная база NULL с центральной площадью, короткими дорогами, домами и отдельными рабочими помещениями.", NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("Оценка ресурсов: камень/булыжник 6-10 стаков, доски 4-7 стаков, брёвна 2-4 стака, стекло 16-32, факелы 24-40, железо 16-24. Это предварительная оценка, фактический расход зависит от числа ботов и доступных материалов.", NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("Оценка времени: примерно " + Math.max(5, (surveyPoints.size() * 3)) + "-" + Math.max(10, (surveyPoints.size() * 6)) + " минут игрового времени при наличии ресурсов.", NamedTextColor.GRAY));
+            leader.sendMessage(Component.text("Боты получат цифровые инструкции с порядком работ: расчистка деревьев/лишних блоков, выравнивание безопасных участков, фундамент, стены, крыши, дороги и рабочие помещения. Макет будет визуальным ориентиром, а не требованием идеального строительства.", NamedTextColor.AQUA));
+            Component actions = Component.text("[ ПРИНЯТЬ ]", NamedTextColor.GREEN, TextDecoration.BOLD)
+                    .clickEvent(ClickEvent.runCommand("/chaosnull build approve"))
+                    .append(Component.text("   "))
+                    .append(Component.text("[ ОТКЛОНИТЬ ]", NamedTextColor.RED, TextDecoration.BOLD)
+                            .clickEvent(ClickEvent.runCommand("/chaosnull build decline")))
+                    .append(Component.text("   "))
+                    .append(Component.text("[ ПЕРЕСТАТЬ ФОРМИРОВАТЬ ]", NamedTextColor.DARK_RED, TextDecoration.BOLD)
+                            .clickEvent(ClickEvent.runCommand("/chaosnull build cancel")));
+            leader.sendMessage(Component.text("Решение:", NamedTextColor.YELLOW).append(actions));
         }
 
         boolean handleLeaderDecision(Player player, String lower) {
             if (!player.getUniqueId().equals(leaderId) || phase != Phase.WAITING_APPROVAL) return false;
-            if (lower.contains("отказать") || lower.contains("отклоняю")) {
-                phase = Phase.IDLE;
+            if (lower.contains("отказать") || lower.contains("отклоняю") || lower.contains("отклонить")) {
                 clearAssignments();
-                player.sendMessage(Component.text("[NULL CITY] Проект отклонен. Нулловцы остановили подготовку.", NamedTextColor.RED));
+                terrainAttempts++;
+                if (terrainAttempts > 4) {
+                    phase = Phase.IDLE;
+                    center = null;
+                    player.sendMessage(Component.text("[NULL CITY] Уже проверено 4 варианта. Автопоиск остановлен; перемести отряд и запусти /chaosnull build base снова.", NamedTextColor.RED));
+                } else {
+                    Location oldCenter = center == null ? player.getLocation() : center.clone();
+                    double angle = ThreadLocalRandom.current().nextDouble() * Math.PI * 2.0;
+                    double radius = 24.0 + terrainAttempts * 18.0;
+                    Location alternate = oldCenter.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+                    alternate.setY(resolveGroundY(alternate.getWorld(), alternate.getX(), alternate.getZ(), oldCenter.getY()));
+                    startAt(player, alternate);
+                    player.sendMessage(Component.text("[NULL CITY] Вариант отклонен. Ищу другой рельеф (попытка " + terrainAttempts + "/4).", NamedTextColor.YELLOW));
+                }
                 return true;
             }
             if (lower.contains("принять") || lower.contains("одобряю")) {
@@ -6700,31 +6933,81 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             phase = Phase.BUILDING;
             int assigned = 0;
             int index = 0;
+            List<NullBot> cityWorkers = new ArrayList<>();
+            List<Zombie> cityWorkerEntities = new ArrayList<>();
             for (Map.Entry<UUID, NullBot> entry : activeBots.entrySet()) {
                 NullBot data = entry.getValue();
                 Entity raw = Bukkit.getEntity(entry.getKey());
                 if (!(raw instanceof Zombie bot) || !bot.isValid() || bot.isDead()) continue;
-                String zone = switch (index % 6) {
+                String zone = switch (index % 10) {
                     case 0 -> "центральная площадь";
                     case 1 -> "жилой квартал";
                     case 2 -> "дороги";
-                    case 3 -> "мастерские и склады";
-                    case 4 -> "фермы";
+                    case 3 -> "магазин и склад";
+                    case 4 -> "ферма";
+                    case 5 -> "шахта";
+                    case 6 -> "дополнительный магазин";
+                    case 7 -> "кузница";
+                    case 8 -> "мастерская ремонта";
                     default -> "оборонительный периметр";
                 };
                 assignments.put(data.botId, zone);
                 data.temporaryProfession = Profession.BUILDERS;
+                data.baseAnchor = center.clone();
+                data.stayInBase = true;
                 data.freeMode = false;
+                data.memoryCapacity = 32;
+                DigitalPacket blueprint = digitalEncoder.encodeLeaderCommand(leader.getName(), Profession.BUILDERS,
+                        CivilTaskKind.BUILD_SHELTER, Material.COBBLESTONE, 1,
+                        "BASE_BLUEPRINT|" + zone + "|CLEAR_TERRAIN|LEVEL_GROUND|FOUNDATION|WALLS|ROOF|ROAD|WORKSHOPS");
+                data.blueprintCipher = encodeLeaderWordsToDigits(
+                        "макет расчистить деревья выровнять рельеф фундамент стены крыша дорога шахта магазин кузница ремонт " + zone, null);
+                data.identityCipher = encodeLeaderWordsToDigits(
+                        "личность " + data.personaName + " роль " + data.getEffectiveProfession().name(), null);
+                data.lastLeaderDigits = data.blueprintCipher + data.identityCipher;
+                data.dailyRoute.clear();
+                for (int stationIndex : new int[]{5, 6, 7, 8}) {
+                    double stationAngle = stationIndex * 2.399963229728653;
+                    double stationRadius = 12.0 + Math.sqrt(stationIndex) * 7.0;
+                    Location station = center.clone().add(Math.cos(stationAngle) * stationRadius, 0,
+                            Math.sin(stationAngle) * stationRadius);
+                    station.setY(resolveGroundY(center.getWorld(), station.getX(), station.getZ(), center.getY()));
+                    data.dailyRoute.add(station);
+                }
+                data.dailyRouteIndex = Math.floorMod(index, data.dailyRoute.size());
                 // Не стартуем всем составом в один тик: каждый получает своё окно начала работ.
                 data.cityBuildNotBeforeMs = System.currentTimeMillis() + (index * 7_000L);
+                data.cityBuildQueue.clear();
                 data.activeCivilTask = createCityTask(bot, data, index, zone);
+                cityWorkers.add(data);
+                cityWorkerEntities.add(bot);
                 data.recordAction("Получил отдельный городской проект: " + zone);
                 bot.setAI(true);
                 leader.sendMessage(Component.text("• " + data.personaName + " — участок «" + zone + "», старт через " + (index * 7) + " сек.", NamedTextColor.GRAY));
                 assigned++;
                 index++;
             }
-            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили разные участки и начнут работу по очереди.", NamedTextColor.GREEN));
+            // Даже небольшой отряд строит полный набор базы: шахту, магазин, кузницу и ремонтную мастерскую.
+            if (!cityWorkers.isEmpty()) {
+                for (int feature = cityWorkers.size(); feature < 10; feature++) {
+                    int workerIndex = feature % cityWorkers.size();
+                    NullBot worker = cityWorkers.get(workerIndex);
+                    Zombie workerEntity = cityWorkerEntities.get(workerIndex);
+                    String extraZone = switch (feature % 10) {
+                        case 0 -> "центральная площадь";
+                        case 1 -> "жилой квартал";
+                        case 2 -> "дороги";
+                        case 3, 6 -> "магазин и склад";
+                        case 4 -> "ферма";
+                        case 5 -> "шахта";
+                        case 7 -> "кузница";
+                        case 8 -> "мастерская ремонта";
+                        default -> "оборонительный периметр";
+                    };
+                    worker.cityBuildQueue.addLast(createCityTask(workerEntity, worker, feature, extraZone));
+                }
+            }
+            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 10 строительных этапов распределен между ними.", NamedTextColor.GREEN));
             leader.sendMessage(Component.text("Важно: для строительства каждому нужны подходящие блоки в рюкзаке. При нехватке материалов работа остановится.", NamedTextColor.GRAY));
         }
 
@@ -6737,7 +7020,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             int ox = origin.getBlockX();
             int oz = origin.getBlockZ();
             int baseY = (int) Math.floor(resolveGroundY(world, ox, oz, center.getY()));
-            int type = Math.floorMod(index, 6);
+            int type = Math.floorMod(index, 10);
 
             // Каждый тип участка имеет собственную геометрию: не одинаковые квадраты.
             switch (type) {
@@ -6787,6 +7070,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         addCityBlock(spots, world, ox + 3, oz + z, baseY);
                     }
                 }
+                case 5 -> { // Небольшая шахтная постройка с входным навесом и опорами.
+                    addCityRect(spots, world, ox, oz, baseY, 5, 5, 2, false);
+                    for (int x = -1; x <= 1; x++) addCityBlock(spots, world, ox + x, oz - 3, baseY + 2);
+                }
+                case 6 -> { // Магазин/склад с открытым входом.
+                    addCityRect(spots, world, ox, oz, baseY, 6, 5, 2, false);
+                    addCityRect(spots, world, ox, oz, baseY + 3, 6, 5, 0, true);
+                }
+                case 7 -> { // Кузница: компактный корпус и дымовая труба.
+                    addCityRect(spots, world, ox, oz, baseY, 5, 5, 2, false);
+                    for (int y = 1; y <= 4; y++) addCityBlock(spots, world, ox + 2, oz + 2, baseY + y);
+                }
+                case 8 -> { // Мастерская ремонта: длинное помещение.
+                    addCityRect(spots, world, ox, oz, baseY, 7, 4, 2, false);
+                    addCityRect(spots, world, ox, oz, baseY + 3, 7, 4, 0, true);
+                }
                 default -> { // Сторожевая башня: квадратная опора, высокие углы и верхняя площадка.
                     for (int y = 0; y <= 5; y++) {
                         addCityBlock(spots, world, ox - 2, oz - 2, baseY + y);
@@ -6799,6 +7098,12 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null,
                     Math.max(1, spots.size()), spots);
+            if (type == 6 || type == 7 || type == 8) {
+                Location workstation = new Location(world, ox, baseY + 1, oz);
+                Material stationBlock = type == 6 ? Material.BARREL : (type == 7 ? Material.FURNACE : Material.ANVIL);
+                spots.add(workstation);
+                task.plannedMaterials.put(workstation, stationBlock);
+            }
             return task;
         }
 
@@ -6834,9 +7139,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         private void clearAssignments() {
             for (NullBot data : activeBots.values()) {
                 if (data.activeCivilTask != null && data.activeCivilTask.leaderDirected) data.activeCivilTask = null;
+                data.cityBuildQueue.clear();
                 data.temporaryProfession = null;
                 data.cityBuildNotBeforeMs = 0L;
                 data.wanderTarget = null;
+                data.stayInBase = false;
+                data.baseAnchor = null;
+                data.dailyRoute.clear();
+                data.pendingWorkstations.clear();
+                data.memoryCapacity = 12;
             }
         }
     }
@@ -6848,9 +7159,35 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             data.lastWorkStepMs = now;
 
             Material blockMat = pickBuildMaterial(data, task.focusMaterial);
-            if (blockMat == null) return false;
+            if (blockMat == null) {
+                if (now - data.lastRequestMs > 12_000L) {
+                    data.lastRequestMs = now;
+                    DigitalPacket request = digitalEncoder.encodeLeaderCommand(data.personaName, Profession.GATHERERS,
+                            CivilTaskKind.GATHER_IRON, Material.COBBLESTONE, 32,
+                            "RESOURCE_REQUEST|BASE_BUILD|COBBLESTONE_OR_PLANKS|32");
+                    data.lastLeaderDigits = request.numericCipher();
+                    data.recordAction("Цифровой запрос ресурсов для продолжения строительства: " + request.numericCipher());
+                }
+                return true; // не забывает схему и не бросает свой участок из-за временной нехватки блоков.
+            }
 
             if (task.plannedSpots.isEmpty()) {
+                // Восстановление схемы из цифровой памяти бота; если данных недостаточно,
+                // увеличиваем рабочую память и заново строим локальный макет из типа задания.
+                if (data.blueprintCipher == null || data.blueprintCipher.isBlank()) {
+                    data.memoryCapacity = Math.min(64, Math.max(32, data.memoryCapacity * 2));
+                    DigitalPacket recall = digitalEncoder.encodeLeaderCommand(data.personaName, Profession.BUILDERS,
+                            task.kind, task.focusMaterial, Math.max(1, task.targetAmount),
+                            "BLUEPRINT_RECALL|RELOAD_SCHEME|IDENTITY|" + data.personaName);
+                    data.blueprintCipher = encodeLeaderWordsToDigits(
+                            "восстановить макет расчистить поставить блоки фундамент стены крыша " + task.kind.name(), null);
+                    if (data.identityCipher == null || data.identityCipher.isBlank()) {
+                        data.identityCipher = encodeLeaderWordsToDigits(
+                                "личность " + data.personaName + " роль " + data.getEffectiveProfession().name(), null);
+                    }
+                    data.lastLeaderDigits = data.blueprintCipher + data.identityCipher + recall.numericCipher();
+                    data.recordAction("Запросил восстановление схемы цифровым кодом " + recall.numericCipher());
+                }
                 generateBuildSpots(bot, owner, task);
             }
             if (task.cursorIndex >= task.plannedSpots.size()) {
@@ -6869,15 +7206,46 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return true;
             }
 
+            Material placementMaterial = task.plannedMaterials.getOrDefault(spot, blockMat);
+            if (data.getItemCount(placementMaterial) <= 0) {
+                if (task.plannedMaterials.containsKey(spot)) {
+                    data.pendingWorkstations.put(spot.clone(), placementMaterial);
+                    task.cursorIndex++;
+                    task.completedCount++;
+                    data.recordAction("Отложил установку " + placementMaterial.name() + " до получения ресурса");
+                    return !task.isComplete();
+                }
+                if (now - data.lastRequestMs > 12_000L) {
+                    data.lastRequestMs = now;
+                    String requestText = "RESOURCE_REQUEST|" + placementMaterial.name() + "|BASE_WORKPLACE";
+                    String requestDigits = encodeLeaderWordsToDigits(requestText, null);
+                    data.lastLeaderDigits = requestDigits;
+                    data.recordAction("Цифровой запрос строительных блоков: " + requestDigits);
+                }
+                return true;
+            }
             Block targetBlock = spot.getBlock();
+            if (!targetBlock.getType().isAir() && !targetBlock.isLiquid()
+                    && targetBlock.getType() != Material.BEDROCK
+                    && targetBlock.getType() != Material.OBSIDIAN
+                    && targetBlock.getType() != Material.END_PORTAL_FRAME
+                    && task.kind == CivilTaskKind.BUILD_SHELTER
+                    && botMayChange(bot, targetBlock, Material.AIR)) {
+                Material oldType = targetBlock.getType();
+                if (botHarvest(bot, data, targetBlock, oldType)) {
+                    bot.swingMainHand();
+                    data.recordAction("Расчистил место под макет: " + oldType.name().toLowerCase(Locale.ROOT));
+                    return true; // та же точка останется активной; на следующем цикле бот поставит блок схемы.
+                }
+            }
             if (targetBlock.getType().isAir() || targetBlock.isLiquid() || task.kind == CivilTaskKind.REPAIR_STRUCTURE) {
-                if (botMayChange(bot, targetBlock, blockMat) && data.removeItem(blockMat, 1)) {
-                    holdMaterialForAction(bot, data, blockMat, 700L, now);
-                    targetBlock.setType(blockMat, false);
+                if (botMayChange(bot, targetBlock, placementMaterial) && data.removeItem(placementMaterial, 1)) {
+                    holdMaterialForAction(bot, data, placementMaterial, 700L, now);
+                    targetBlock.setType(placementMaterial, false);
                     bot.swingMainHand();
                     bot.getWorld().playSound(spot, Sound.BLOCK_STONE_PLACE, 0.8f, 1.0f);
                     task.completedCount++;
-                    data.recordAction("Построил " + blockMat.name().toLowerCase(Locale.ROOT) + " (" + task.completedCount + "/" + task.targetAmount + ")");
+                    data.recordAction("Построил " + placementMaterial.name().toLowerCase(Locale.ROOT) + " (" + task.completedCount + "/" + task.targetAmount + ")");
                 } else {
                     return false;
                 }
@@ -6936,7 +7304,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final class RaiderAI {
         boolean stepRaid(Zombie bot, Player owner, NullBot data, CivilTask task, long now) {
             if (task.isComplete()) return false;
-            if (now - data.lastWorkStepMs < 550L) return true;
+            if (now - data.lastWorkStepMs < 900L) return true;
             data.lastWorkStepMs = now;
 
             World world = bot.getWorld();
@@ -6964,8 +7332,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 data.state = BotBehaviorState.FREE;
             }
 
-            if (task.kind == CivilTaskKind.RAID_TNT && allowTntRaiding && data.getItemCount(Material.TNT) > 0) {
-                if (isNearProtectedLeader(origin, owner)) return false;
+            if ((task.kind == CivilTaskKind.RAID_TNT || task.kind == CivilTaskKind.RAID_GRIEF)
+                    && allowTntRaiding && data.getItemCount(Material.TNT) > 0
+                    && (task.kind == CivilTaskKind.RAID_TNT || ThreadLocalRandom.current().nextDouble() < 0.025)) {
+                if (isNearProtectedLeader(origin, owner)) return true;
                 Location spot = origin.clone().add(getCardinalForward(origin.getYaw()).multiply(2.0));
                 if (!isNearProtectedLeader(spot, owner)
                         && botMayChange(bot, spot.getBlock(), Material.TNT)
@@ -6982,8 +7352,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             }
 
-            if (task.kind == CivilTaskKind.RAID_BURN && allowFireRaiding && data.getItemCount(Material.FLINT_AND_STEEL) > 0) {
-                if (isNearProtectedLeader(origin, owner)) return false;
+            if ((task.kind == CivilTaskKind.RAID_BURN || task.kind == CivilTaskKind.RAID_GRIEF)
+                    && allowFireRaiding && data.getItemCount(Material.FLINT_AND_STEEL) > 0
+                    && (task.kind == CivilTaskKind.RAID_BURN || ThreadLocalRandom.current().nextDouble() < 0.035)) {
+                if (isNearProtectedLeader(origin, owner)) return true;
                 Block front = origin.clone().add(getCardinalForward(origin.getYaw()).multiply(1.5)).getBlock();
                 if (front.getType().isAir() && !front.getRelative(0, -1, 0).getType().isAir() && botMayChange(bot, front, Material.FIRE)) {
                     holdMaterialForAction(bot, data, Material.FLINT_AND_STEEL, 700L, now);
@@ -7013,8 +7385,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
 
             wanderNaturallyNearAnchor(bot, owner, data, now);
-            task.completedCount++;
-            return !task.isComplete();
+            if (task.kind == CivilTaskKind.RAID_GRIEF && ThreadLocalRandom.current().nextDouble() < 0.12) {
+                data.recordAction("Продолжает поиск целей и добычи для рейда");
+            }
+            return true;
         }
 
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
@@ -7055,15 +7429,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             int cx = center.getBlockX();
             int cy = center.getBlockY();
             int cz = center.getBlockZ();
-            for (int dx = -3; dx <= 3; dx++) {
-                for (int dy = -1; dy <= 2; dy++) {
-                    for (int dz = -3; dz <= 3; dz++) {
+            for (int dx = -5; dx <= 5; dx++) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    for (int dz = -5; dz <= 5; dz++) {
                         Block b = world.getBlockAt(cx + dx, cy + dy, cz + dz);
                         Material m = b.getType();
                         if (m.isAir() || m == Material.BEDROCK || m == Material.OBSIDIAN || b.isLiquid()) continue;
                         if (isNearProtectedLeader(b.getLocation(), owner)) continue;
-                        if (m == Material.COBBLESTONE || m == Material.OAK_PLANKS || m == Material.OAK_LOG
-                                || m == Material.CHEST || m == Material.BARREL || m == Material.GLASS) {
+                        if (m == Material.COBBLESTONE || m == Material.STONE || m == Material.DEEPSLATE
+                                || m == Material.OAK_PLANKS || m == Material.SPRUCE_PLANKS
+                                || m == Material.OAK_LOG || m == Material.SPRUCE_LOG
+                                || m == Material.CHEST || m == Material.BARREL || m == Material.GLASS
+                                || m == Material.IRON_ORE || m == Material.DEEPSLATE_IRON_ORE
+                                || m == Material.GOLD_ORE || m == Material.DEEPSLATE_GOLD_ORE
+                                || m == Material.COAL_ORE || m == Material.DEEPSLATE_COAL_ORE
+                                || m == Material.COPPER_ORE || m == Material.DEEPSLATE_COPPER_ORE
+                                || m == Material.DIAMOND_ORE || m == Material.DEEPSLATE_DIAMOND_ORE) {
                             return b;
                         }
                     }
@@ -7619,6 +8000,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     b.retreatActive = false;
                     if (!enabled) {
                         b.activeCivilTask = null;
+                        b.cityBuildQueue.clear();
+                        b.stayInBase = false;
+                        b.baseAnchor = null;
+                        b.dailyRoute.clear();
                     }
                     b.state = enabled ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
                     updated++;
