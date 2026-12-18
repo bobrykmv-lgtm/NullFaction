@@ -46,6 +46,7 @@ import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownExpBottle;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Warden;
 import org.bukkit.entity.WindCharge;
 import org.bukkit.entity.Zombie;
@@ -347,6 +348,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             economySaveTask = null;
         }
         hardcoreMode.resetAll();
+        clearTemporaryBucketBlocks();
         formationMemory.saveToConfig(getConfig());
         battlefieldMemory.saveToConfig(getConfig());
         rulesSystem.saveToConfig(getConfig());
@@ -396,6 +398,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             getConfig().set(base + ".fireworks", data.fireworks);
             getConfig().set(base + ".bows", data.bows);
             getConfig().set(base + ".totems", data.totems);
+            getConfig().set(base + ".water-buckets", data.waterBuckets);
+            getConfig().set(base + ".lava-buckets", data.lavaBuckets);
             getConfig().set(base + ".backpack", null);
             for (Map.Entry<Material, Integer> item : data.backpack.entrySet()) {
                 getConfig().set(base + ".backpack." + item.getKey().name(), item.getValue());
@@ -446,6 +450,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         sec.getInt("totems"), sec.getInt("spawn-order"));
                 data.freeMode = true;
                 data.state = BotBehaviorState.FREE;
+                data.waterBuckets = Math.max(0, Math.min(3, sec.getInt("water-buckets", 3)));
+                data.lavaBuckets = Math.max(0, Math.min(3, sec.getInt("lava-buckets", 3)));
                 for (String materialName : sec.getConfigurationSection("backpack") == null
                         ? Collections.<String>emptyList()
                         : sec.getConfigurationSection("backpack").getKeys(false)) {
@@ -3469,6 +3475,117 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
     }
 
+    private void clearTemporaryBucketBlocks() {
+        for (NullBot data : activeBots.values()) {
+            if (data.temporaryWaterBlock != null) {
+                Block block = data.temporaryWaterBlock.getBlock();
+                if (block.getType() == Material.WATER) block.setType(Material.AIR, false);
+                data.temporaryWaterBlock = null;
+                data.waterBuckets = Math.min(3, data.waterBuckets + 1);
+            }
+            if (data.temporaryLavaBlock != null) {
+                Block block = data.temporaryLavaBlock.getBlock();
+                if (block.getType() == Material.LAVA) block.setType(Material.AIR, false);
+                data.temporaryLavaBlock = null;
+                data.lavaBuckets = Math.min(3, data.lavaBuckets + 1);
+            }
+        }
+    }
+
+    private boolean isRaidTask(CivilTaskKind kind) {
+        return kind == CivilTaskKind.RAID_GRIEF || kind == CivilTaskKind.RAID_TNT
+                || kind == CivilTaskKind.RAID_BREAK || kind == CivilTaskKind.RAID_BURN
+                || kind == CivilTaskKind.RAID_DIG || kind == CivilTaskKind.RAID_LOOT;
+    }
+
+    /** Water clutch, fire protection, temporary lava bucket use and cleanup. */
+    private void tickBucketMechanics(Zombie bot, NullBot data, long now) {
+        if (data.temporaryWaterBlock != null && (bot.isOnGround() && now >= data.temporaryWaterCleanupAtMs
+                || now >= data.temporaryWaterCleanupAtMs + 3_000L)) {
+            Block placed = data.temporaryWaterBlock.getBlock();
+            if (placed.getType() == Material.WATER) placed.setType(Material.AIR, false);
+            data.temporaryWaterBlock = null;
+            data.temporaryWaterCleanupAtMs = 0L;
+            data.waterBuckets = Math.min(3, data.waterBuckets + 1);
+        }
+        if (data.temporaryLavaBlock != null && now >= data.temporaryLavaCleanupAtMs) {
+            Block placed = data.temporaryLavaBlock.getBlock();
+            if (placed.getType() == Material.LAVA) placed.setType(Material.AIR, false);
+            data.temporaryLavaBlock = null;
+            data.temporaryLavaCleanupAtMs = 0L;
+            data.temporaryLavaTargetId = null;
+            data.lavaBuckets = Math.min(3, data.lavaBuckets + 1);
+        }
+
+        // Если горит, бот сначала спасает себя водой, затем запрашивает её у союзника.
+        if (bot.getFireTicks() > 0 && data.waterBuckets <= 0) requestWaterFromAlly(bot, data, now);
+        if (bot.getFireTicks() > 0 && data.waterBuckets > 0 && data.temporaryWaterBlock == null) {
+            placeTemporaryWater(bot, data, now, false);
+        }
+
+        // Water clutch: ставим воду только при падении и непосредственно перед твёрдой поверхностью.
+        if (!bot.isOnGround() && bot.getVelocity().getY() < -0.48 && bot.getFallDistance() >= 2.0f
+                && data.waterBuckets > 0 && data.temporaryWaterBlock == null
+                && now - data.lastWaterClutchMs >= 1_200L) {
+            placeTemporaryWater(bot, data, now, true);
+        }
+    }
+
+    private void placeTemporaryWater(Zombie bot, NullBot data, long now, boolean clutch) {
+        Block feet = bot.getLocation().getBlock();
+        Block support = feet.getRelative(0, -1, 0);
+        if (!feet.isEmpty() || !support.getType().isSolid() || support.isLiquid()) return;
+        holdItemForAction(bot, data, new ItemStack(Material.WATER_BUCKET, 1), 900L, now);
+        feet.setType(Material.WATER, false);
+        data.waterBuckets--;
+        data.temporaryWaterBlock = feet.getLocation();
+        data.temporaryWaterCleanupAtMs = now + (clutch ? 1_000L : 1_200L);
+        if (clutch) data.lastWaterClutchMs = now;
+        bot.setFireTicks(0);
+        bot.getWorld().playSound(bot.getLocation(), Sound.ITEM_BUCKET_EMPTY, 0.7f, 1.25f);
+        data.recordAction(clutch ? "Выполнил water-drop и вернул воду в ведро" : "Потушил себя водой");
+    }
+
+    private void requestWaterFromAlly(Zombie requesterEntity, NullBot requester, long now) {
+        if (now - requester.lastWaterRequestMs < 5_000L) return;
+        requester.lastWaterRequestMs = now;
+        for (NullBot ally : getBotsByOwner(requester.ownerId)) {
+            if (ally == requester || ally.waterBuckets <= 1) continue;
+            Entity raw = Bukkit.getEntity(ally.botId);
+            if (!(raw instanceof Zombie supplier) || !supplier.isValid() || supplier.isDead()) continue;
+            if (!supplier.getWorld().equals(requesterEntity.getWorld())
+                    || supplier.getLocation().distanceSquared(requesterEntity.getLocation()) > 12.0 * 12.0) continue;
+            ally.waterBuckets--;
+            requester.waterBuckets++;
+            ally.recordAction("Передал союзнику ведро воды по цифровому запросу");
+            requester.recordAction("Получил воду от союзника по цифровому запросу");
+            sendLeaderFeed(requester, "[WATER-HELP] " + requester.personaName + " запросил воду; " + ally.personaName + " передал ведро.", now);
+            return;
+        }
+        sendLeaderFeed(requester, "[WATER-HELP] " + requester.personaName + " запросил воду, но рядом нет свободного ведра.", now);
+    }
+
+    private boolean tryRaidLavaBucket(Zombie bot, LivingEntity target, NullBot data, long now) {
+        if (target == null || data.lavaBuckets <= 0 || now - data.lastLavaUseMs < 4_500L
+                || !target.getWorld().equals(bot.getWorld()) || target.isDead()) return false;
+        if (bot.getLocation().distanceSquared(target.getLocation()) > 5.0 * 5.0) return false;
+        Block feet = target.getLocation().getBlock();
+        Block support = feet.getRelative(0, -1, 0);
+        if (!feet.isEmpty() || !support.getType().isSolid() || support.isLiquid()) return false;
+
+        feet.setType(Material.LAVA, false);
+        data.lavaBuckets--;
+        data.lastLavaUseMs = now;
+        data.temporaryLavaBlock = feet.getLocation();
+        data.temporaryLavaCleanupAtMs = now + 900L;
+        data.temporaryLavaTargetId = target.getUniqueId();
+        target.setFireTicks(Math.max(target.getFireTicks(), 80));
+        holdItemForAction(bot, data, new ItemStack(Material.LAVA_BUCKET, 1), 1_000L, now);
+        bot.swingMainHand();
+        data.recordAction("Рейд: применил лавовое ведро");
+        return true;
+    }
+
     private void tickBots() {
         if (activeBots.isEmpty()) return;
         long now = System.currentTimeMillis();
@@ -3502,6 +3619,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
                 cleanupExpiredCobweb(data, now);
                 tickHeldActionItemExpiry(bot, data, now);
+                tickBucketMechanics(bot, data, now);
                 bot.setSilent(true);
                 bot.setInvulnerable(false);
                 bot.setCollidable(false);
@@ -4430,6 +4548,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int fireworks;
         int bows;
         int totems;
+        int waterBuckets = 3;
+        int lavaBuckets = 3;
+        long lastWaterClutchMs;
+        long lastWaterRequestMs;
+        long lastLavaUseMs;
+        Location temporaryWaterBlock;
+        long temporaryWaterCleanupAtMs;
+        Location temporaryLavaBlock;
+        long temporaryLavaCleanupAtMs;
+        UUID temporaryLavaTargetId;
 
         boolean freeMode;
         boolean secondTeam;
@@ -6808,15 +6936,42 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             World world = bot.getWorld();
             Location origin = bot.getLocation();
 
+            // Рейдовый отряд ищет враждебных игроков и мобов, не трогая лидера и союзников.
+            LivingEntity raidTarget = findRaidTarget(bot, data, 26.0);
+            if (raidTarget != null) {
+                data.currentTargetId = raidTarget.getUniqueId();
+                data.state = BotBehaviorState.COMBAT;
+                tryRaidLavaBucket(bot, raidTarget, data, now);
+                bot.setAI(true);
+                if (origin.distanceSquared(raidTarget.getLocation()) > 3.2 * 3.2) {
+                    moveBotToward(bot, raidTarget.getLocation(), 0.37);
+                } else if (now - data.lastAttackMs >= 650L) {
+                    data.lastAttackMs = now;
+                    holdItemForAction(bot, data, new ItemStack(Material.IRON_AXE, 1), 800L, now);
+                    bot.swingMainHand();
+                    raidTarget.damage(calculateWeaponDamage(new ItemStack(Material.IRON_AXE, 1), 7.0), bot);
+                }
+                return true;
+            }
+            if (data.state == BotBehaviorState.COMBAT) {
+                data.currentTargetId = null;
+                data.state = BotBehaviorState.FREE;
+            }
+
             if (task.kind == CivilTaskKind.RAID_TNT && allowTntRaiding && data.getItemCount(Material.TNT) > 0) {
                 if (isNearProtectedLeader(origin, owner)) return false;
                 Location spot = origin.clone().add(getCardinalForward(origin.getYaw()).multiply(2.0));
-                if (botMayChange(bot, spot.getBlock(), Material.TNT) && data.removeItem(Material.TNT, 1)) {
+                if (!isNearProtectedLeader(spot, owner)
+                        && botMayChange(bot, spot.getBlock(), Material.TNT)
+                        && data.removeItem(Material.TNT, 1)) {
                     holdMaterialForAction(bot, data, Material.TNT, 700L, now);
-                    spot.getBlock().setType(Material.TNT, false);
+                    Location fuseLoc = spot.getBlock().getLocation().add(0.5, 0.0, 0.5);
+                    TNTPrimed primed = world.spawn(fuseLoc, TNTPrimed.class);
+                    primed.setFuseTicks(50);
+                    primed.setYield(2.5f);
                     bot.swingMainHand();
                     task.completedCount++;
-                    data.recordAction("Установил TNT для рейда");
+                    data.recordAction("Подорвал TNT при рейде");
                     return !task.isComplete();
                 }
             }
@@ -6867,6 +7022,22 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (!botHarvest(bot, data, target, mat)) return false;
             data.recordAction("Рейдер добыл/сломал " + mat.name().toLowerCase(Locale.ROOT));
             return true;
+        }
+
+        private LivingEntity findRaidTarget(Zombie bot, NullBot data, double range) {
+            LivingEntity best = null;
+            double bestDistance = range * range;
+            for (Entity entity : bot.getWorld().getNearbyEntities(bot.getLocation(), range, 12.0, range)) {
+                if (!(entity instanceof LivingEntity living)) continue;
+                if (!(living instanceof Player) && !(living instanceof Monster)) continue;
+                if (!canBotAttackEntity(living, data.ownerId) || !bot.hasLineOfSight(living)) continue;
+                double distance = bot.getLocation().distanceSquared(living.getLocation());
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = living;
+                }
+            }
+            return best;
         }
 
         private boolean isNearProtectedLeader(Location loc, Player owner) {
@@ -7289,9 +7460,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
 
         void stepDisciplinedCombat(Zombie bot, Player owner, LivingEntity target, NullBot data, long now) {
-            if (isLeaderWatchingSquad(owner, bot, data)) {
-                holdPositionAndWatchOwner(bot, owner, data);
-                return;
+            // В режиме COMBO взгляд лидера не останавливает бойцов.
+            // Остановка по взгляду применяется только в режиме FOLLOW/FORMATION.
+            if (data.activeCivilTask != null && isRaidTask(data.activeCivilTask.kind)) {
+                tryRaidLavaBucket(bot, target, data, now);
             }
 
             if (data.role == NullRole.SOLDIER && data.arrows > 0 && !data.chargingBow
