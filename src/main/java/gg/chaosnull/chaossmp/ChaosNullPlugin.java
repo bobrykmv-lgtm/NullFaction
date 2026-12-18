@@ -506,8 +506,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (shown == 0) lines.add("<gray>Новых записей пока нет.");
         for (String line : lines) leader.sendMessage(mm.deserialize(line));
         getConfig().set("leader-reports.last-generated", System.currentTimeMillis());
-        getConfig().set("leader-reports.last-lines", lines.stream()
-                .map(PlainTextComponentSerializer.plainText()::serialize).toList());
+        getConfig().set("leader-reports.last-lines", new ArrayList<>(lines));
         saveConfig();
     }
 
