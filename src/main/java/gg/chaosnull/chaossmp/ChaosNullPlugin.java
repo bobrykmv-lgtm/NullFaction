@@ -7832,7 +7832,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         private void cityLantern(List<Location> spots, Map<Location, Material> mats, World w,
                                  int x, int z, int y) {
-            cityAdd(spots, mats, w, x, z, y, Material.CHAIN);
+            cityAdd(spots, mats, w, x, z, y, Material.IRON_BARS);
             cityAdd(spots, mats, w, x, z, y + 1, Material.LANTERN);
         }
 
