@@ -219,6 +219,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final Map<UUID, Map<String, ItemStack>> stagedShulkers = new HashMap<>();
 
     private final Map<UUID, NullBot> activeBots = new HashMap<>();
+    // Shared construction locks prevent two builders from trying to modify the same block.
+    private final Map<String, UUID> cityBuildBlockOwners = new HashMap<>();
+    private final Map<String, Long> cityBuildBlockLockTimes = new HashMap<>();
+    private final Map<String, Long> cityBuildConflictNotices = new HashMap<>();
     private final Set<UUID> raidOwners = new HashSet<>();
     private final Map<UUID, Integer> nextStopGroupNumber = new HashMap<>();
     private final Map<UUID, Long> targetCobwebGraceUntilMs = new HashMap<>();
@@ -7788,11 +7792,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             // Даже небольшой отряд строит полный набор базы: шахту, магазин, кузницу и ремонтную мастерскую.
             if (!cityWorkers.isEmpty()) {
-                for (int feature = cityWorkers.size(); feature < 11; feature++) {
+                for (int feature = cityWorkers.size(); feature < 15; feature++) {
                     int workerIndex = feature % cityWorkers.size();
                     NullBot worker = cityWorkers.get(workerIndex);
                     Zombie workerEntity = cityWorkerEntities.get(workerIndex);
-                    String extraZone = switch (feature % 11) {
+                    String extraZone = feature >= 11 ? "дополнительный жилой квартал" : switch (feature % 11) {
                         case 0 -> "центральная площадь";
                         case 1 -> "жилой квартал";
                         case 2 -> "дороги";
@@ -7807,7 +7811,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     worker.cityBuildQueue.addLast(createCityTask(workerEntity, worker, feature, extraZone));
                 }
             }
-            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 11 строительных этапов распределен между ними.", NamedTextColor.GREEN));
+            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 15 строительных этапов, включая дополнительные жилые дома, распределен между ними.", NamedTextColor.GREEN));
             leader.sendMessage(Component.text("Городские макеты строятся системным строительным резервом; личные инвентари ботов не расходуются.", NamedTextColor.AQUA));
         }
 
@@ -7815,27 +7819,56 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             List<Location> spots = new ArrayList<>();
             World world = center.getWorld();
             double angle = index * 2.399963229728653;
-            double radius = 13.0 + Math.sqrt(index) * 7.0;
+            // Town hall (0) and perimeter wall (10) are centered. Other buildings
+            // occupy a wider ring so large footprints cannot overlap in the plaza.
+            double radius = (index == 0 || index == 10) ? 0.0
+                    : 48.0 + (index / 11) * 28.0;
             Location origin = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            int type = index >= 11 ? (index % 2 == 1 ? 1 : 2) : Math.floorMod(index, 11);
+            Location existingPortal = type == 8 ? findNearestNetherPortal(center, 128) : null;
+            if (existingPortal != null) {
+                // If a portal already exists, the portal team is sent to the nearest one
+                // and builds access infrastructure there instead of duplicating it.
+                origin = existingPortal.clone();
+            }
             int ox = origin.getBlockX();
             int oz = origin.getBlockZ();
-            int baseY = (int) Math.floor(resolveGroundY(world, ox, oz, center.getY()));
-            int type = Math.floorMod(index, 11);
+            int baseY = (int) Math.floor(resolveGroundY(world, ox, oz, existingPortal != null ? existingPortal.getY() : center.getY()));
             Map<Location, Material> materials = new LinkedHashMap<>();
             Map<Location, String> states = new LinkedHashMap<>();
 
             switch (type) {
-                case 0 -> { // Town hall / village meeting room
-                    cityFloor(spots, materials, world, ox, oz, baseY, 9, 7, Material.STONE_BRICKS);
-                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 9, 7, 4,
+                case 0 -> { // Main city hall: central chamber, side offices and corridors
+                    cityFloor(spots, materials, world, ox, oz, baseY, 17, 13, Material.STONE_BRICKS);
+                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 17, 13, 5,
                             Material.SPRUCE_PLANKS, Material.SPRUCE_LOG, true);
-                    cityWindows(spots, materials, world, ox, oz, baseY, 9, 7);
-                    cityDoor(spots, materials, states, world, ox, oz + 3, baseY + 1, Material.SPRUCE_DOOR, "south");
-                    cityRoof(spots, materials, world, ox, oz, baseY + 4, 9, 7, Material.SPRUCE_STAIRS, Material.SPRUCE_PLANKS);
-                    cityInterior(spots, materials, world, ox, oz, baseY, true);
-                    cityYard(spots, materials, world, ox, oz + 7, baseY, 11, 5);
-                    cityLantern(spots, materials, world, ox - 4, oz - 3, baseY + 3);
-                    cityLantern(spots, materials, world, ox + 4, oz - 3, baseY + 3);
+                    // Internal partitions create a real corridor and separate offices.
+                    for (int z = -5; z <= 5; z++) {
+                        if (z != 0) cityAdd(spots, materials, world, ox - 3, oz + z, baseY + 1, Material.SPRUCE_PLANKS);
+                        if (z != 0) cityAdd(spots, materials, world, ox + 3, oz + z, baseY + 1, Material.SPRUCE_PLANKS);
+                    }
+                    for (int x = -7; x <= 7; x++) {
+                        if (Math.abs(x) > 1) cityAdd(spots, materials, world, ox + x, oz - 2, baseY + 1, Material.SPRUCE_PLANKS);
+                    }
+                    cityWindows(spots, materials, world, ox, oz, baseY, 17, 13);
+                    cityDoor(spots, materials, states, world, ox, oz + 6, baseY + 1, Material.SPRUCE_DOOR, "south");
+                    cityGableRoof(spots, materials, world, ox, oz, baseY + 5, 17, 13, Material.SPRUCE_STAIRS, Material.SPRUCE_PLANKS);
+                    // Council table and seats in the main chamber; desks and archive in side rooms.
+                    for (int x = -2; x <= 2; x++) {
+                        cityAdd(spots, materials, world, ox + x, oz - 1, baseY + 1, Material.DARK_OAK_PLANKS);
+                        cityAdd(spots, materials, world, ox + x, oz - 3, baseY + 1, Material.SPRUCE_STAIRS);
+                        cityAdd(spots, materials, world, ox + x, oz + 1, baseY + 1, Material.SPRUCE_STAIRS);
+                    }
+                    cityAdd(spots, materials, world, ox - 6, oz - 4, baseY + 1, Material.BOOKSHELF);
+                    cityAdd(spots, materials, world, ox - 5, oz - 4, baseY + 1, Material.BOOKSHELF);
+                    cityAdd(spots, materials, world, ox + 5, oz - 4, baseY + 1, Material.CHEST);
+                    cityAdd(spots, materials, world, ox + 6, oz - 4, baseY + 1, Material.BARREL);
+                    cityAdd(spots, materials, world, ox - 6, oz + 3, baseY + 1, Material.LECTERN);
+                    cityAdd(spots, materials, world, ox + 6, oz + 3, baseY + 1, Material.CRAFTING_TABLE);
+                    cityLantern(spots, materials, world, ox - 5, oz, baseY + 4);
+                    cityLantern(spots, materials, world, ox + 5, oz, baseY + 4);
+                    cityLantern(spots, materials, world, ox, oz - 5, baseY + 4);
+                    cityPath(spots, materials, world, ox, oz + 8, baseY, 5);
                 }
                 case 1, 2 -> { // Two visually different residential houses
                     Material wood = type == 1 ? Material.SPRUCE_PLANKS : Material.DARK_OAK_PLANKS;
@@ -7919,15 +7952,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     cityAdd(spots, materials, world, ox + 2, oz + 1, baseY + 1, Material.BARREL);
                     cityLantern(spots, materials, world, ox, oz, baseY + 3);
                 }
-                case 8 -> { // Portal courtyard (obsidian frame, open center, safe access)
+                case 8 -> { // Portal courtyard: use the nearest existing portal, otherwise build and ignite one.
                     cityFloor(spots, materials, world, ox, oz, baseY, 9, 9, Material.STONE_BRICKS);
-                    for (int y = 0; y <= 4; y++) {
-                        cityAdd(spots, materials, world, ox - 2, oz, baseY + y, Material.OBSIDIAN);
-                        cityAdd(spots, materials, world, ox + 2, oz, baseY + y, Material.OBSIDIAN);
-                    }
-                    for (int x = -1; x <= 1; x++) {
-                        cityAdd(spots, materials, world, ox + x, oz, baseY, Material.OBSIDIAN);
-                        cityAdd(spots, materials, world, ox + x, oz, baseY + 4, Material.OBSIDIAN);
+                    if (existingPortal == null) {
+                        for (int y = 0; y <= 4; y++) {
+                            cityAdd(spots, materials, world, ox - 2, oz, baseY + y, Material.OBSIDIAN);
+                            cityAdd(spots, materials, world, ox + 2, oz, baseY + y, Material.OBSIDIAN);
+                        }
+                        for (int x = -1; x <= 1; x++) {
+                            cityAdd(spots, materials, world, ox + x, oz, baseY, Material.OBSIDIAN);
+                            cityAdd(spots, materials, world, ox + x, oz, baseY + 4, Material.OBSIDIAN);
+                        }
+                    } else {
+                        cityRoadBetween(spots, materials, world, center, existingPortal, 3);
+                        cityAdd(spots, materials, world, ox - 4, oz + 3, baseY + 1, Material.BARREL);
                     }
                     cityAdd(spots, materials, world, ox - 4, oz + 3, baseY + 1, Material.CHEST);
                     cityAdd(spots, materials, world, ox + 4, oz + 3, baseY + 1, Material.BARREL);
@@ -7970,31 +8008,33 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         int z = oz + (int)Math.round(Math.sin(a) * wallRadius);
                         boolean gate = Math.abs(x - ox) <= 2 && z > oz + wallRadius - 2;
                         if (gate) continue;
+                        int localBaseY = (int) Math.floor(resolveGroundY(world, x, z, baseY));
                         for (int y = 0; y <= 6; y++) {
                             Material wallMat = y == 0 ? Material.STONE_BRICKS : (y == 6 ? Material.STONE_BRICK_WALL : Material.MOSSY_STONE_BRICKS);
-                            cityAdd(spots, materials, world, x, z, baseY + y, wallMat);
+                            cityAdd(spots, materials, world, x, z, localBaseY + y, wallMat);
                         }
                     }
                     // Gate piers and a deliberately open 5-block passage for NPC navigation.
+                    int gateBaseY = (int) Math.floor(resolveGroundY(world, ox, oz + wallRadius, baseY));
                     for (int side : new int[]{-3, 3}) {
-                        for (int y = 0; y <= 6; y++) cityAdd(spots, materials, world, ox + side, oz + wallRadius, baseY + y, Material.CHISELED_STONE_BRICKS);
-                        cityAdd(spots, materials, world, ox + side, oz + wallRadius - 1, baseY + 1, Material.LANTERN);
+                        for (int y = 0; y <= 6; y++) cityAdd(spots, materials, world, ox + side, oz + wallRadius, gateBaseY + y, Material.CHISELED_STONE_BRICKS);
+                        cityAdd(spots, materials, world, ox + side, oz + wallRadius - 1, gateBaseY + 1, Material.LANTERN);
                     }
                     for (int[] tower : new int[][]{{0,-wallRadius},{wallRadius,0},{-wallRadius,0}}) {
+                        int towerX = ox + tower[0], towerZ = oz + tower[1];
+                        int towerBaseY = (int) Math.floor(resolveGroundY(world, towerX, towerZ, baseY));
                         for (int y = 0; y <= 9; y++) {
-                            cityAdd(spots, materials, world, ox + tower[0] - 2, oz + tower[1] - 2, baseY + y, Material.STONE_BRICKS);
-                            cityAdd(spots, materials, world, ox + tower[0] + 2, oz + tower[1] - 2, baseY + y, Material.STONE_BRICKS);
-                            cityAdd(spots, materials, world, ox + tower[0] - 2, oz + tower[1] + 2, baseY + y, Material.STONE_BRICKS);
-                            cityAdd(spots, materials, world, ox + tower[0] + 2, oz + tower[1] + 2, baseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, towerX - 2, towerZ - 2, towerBaseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, towerX + 2, towerZ - 2, towerBaseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, towerX - 2, towerZ + 2, towerBaseY + y, Material.STONE_BRICKS);
+                            cityAdd(spots, materials, world, towerX + 2, towerZ + 2, towerBaseY + y, Material.STONE_BRICKS);
                         }
-                        cityFloor(spots, materials, world, ox + tower[0], oz + tower[1], baseY + 9, 5, 5, Material.SPRUCE_PLANKS);
+                        cityFloor(spots, materials, world, towerX, towerZ, towerBaseY + 9, 5, 5, Material.SPRUCE_PLANKS);
                     }
                     cityPath(spots, materials, world, ox, oz + wallRadius - 3, baseY, 5);
                 }
             }
 
-            CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null,
-                    Math.max(1, spots.size()), spots);
             // У одной координаты может быть несколько ролей в макете (стена -> окно,
             // стена -> дверь, пол -> мебель). Оставляем последнюю, наиболее конкретную.
             Map<Location, Material> uniquePlan = new LinkedHashMap<>();
@@ -8003,7 +8043,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             spots.addAll(uniquePlan.keySet());
             materials.clear();
             materials.putAll(uniquePlan);
-
+            // Target count must be calculated AFTER de-duplication. Otherwise the builder
+            // can finish every unique coordinate but wait forever for duplicate entries.
+            CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null,
+                    Math.max(1, spots.size()), spots);
             task.plannedMaterials.putAll(materials);
             task.plannedBlockData.putAll(states);
             // Beds are real paired blocks, not decorative single blocks.
@@ -8014,6 +8057,60 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 task.plannedBlockData.put(bedHead, "minecraft:red_bed[facing=east,part=head,occupied=false]");
             }
             return task;
+        }
+
+        private Location findNearestNetherPortal(Location from, int radius) {
+            if (from == null || from.getWorld() == null) return null;
+            World world = from.getWorld();
+            int cx = from.getBlockX(), cz = from.getBlockZ();
+            int minY = Math.max(world.getMinHeight(), from.getBlockY() - 24);
+            int maxY = Math.min(world.getMaxHeight() - 1, from.getBlockY() + 24);
+            Location nearest = null;
+            double best = (double) radius * radius;
+            int minChunkX = (cx - radius) >> 4, maxChunkX = (cx + radius) >> 4;
+            int minChunkZ = (cz - radius) >> 4, maxChunkZ = (cz + radius) >> 4;
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                    if (!world.isChunkLoaded(chunkX, chunkZ)) continue;
+                    int x0 = Math.max(cx - radius, chunkX << 4);
+                    int x1 = Math.min(cx + radius, (chunkX << 4) + 15);
+                    int z0 = Math.max(cz - radius, chunkZ << 4);
+                    int z1 = Math.min(cz + radius, (chunkZ << 4) + 15);
+                    for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
+                        for (int y = minY; y <= maxY; y++) {
+                            if (world.getBlockAt(x, y, z).getType() != Material.NETHER_PORTAL) continue;
+                            double dx = x + 0.5 - from.getX();
+                            double dy = y + 0.5 - from.getY();
+                            double dz = z + 0.5 - from.getZ();
+                            double distance = dx * dx + dy * dy + dz * dz;
+                            if (distance < best) {
+                                best = distance;
+                                nearest = new Location(world, x + 0.5, y, z + 0.5);
+                            }
+                        }
+                    }
+                }
+            }
+            return nearest;
+        }
+
+        private void cityRoadBetween(List<Location> spots, Map<Location, Material> mats, World world,
+                                     Location start, Location end, int width) {
+            int x0 = start.getBlockX(), z0 = start.getBlockZ();
+            int x1 = end.getBlockX(), z1 = end.getBlockZ();
+            int steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+            if (steps <= 0) return;
+            for (int i = 0; i <= steps; i++) {
+                double t = i / (double) steps;
+                int x = (int) Math.round(x0 + (x1 - x0) * t);
+                int z = (int) Math.round(z0 + (z1 - z0) * t);
+                int y = (int) Math.floor(resolveGroundY(world, x, z, start.getY() + (end.getY() - start.getY()) * t));
+                for (int side = -width / 2; side <= width / 2; side++) {
+                    int px = x + (Math.abs(x1 - x0) >= Math.abs(z1 - z0) ? 0 : side);
+                    int pz = z + (Math.abs(x1 - x0) >= Math.abs(z1 - z0) ? side : 0);
+                    cityAdd(spots, mats, world, px, pz, y, Material.DIRT_PATH);
+                }
+            }
         }
 
         private void cityAdd(List<Location> spots, Map<Location, Material> mats, World w,
@@ -8050,12 +8147,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         private void cityWindows(List<Location> spots, Map<Location, Material> mats, World w,
                                  int cx, int cz, int y, int width, int depth) {
             int hw = width / 2, hd = depth / 2;
+            // Two-block-high glazed windows read clearly as windows, not fence openings.
             for (int x : new int[]{-hw + 2, hw - 2}) {
-                cityAdd(spots, mats, w, cx + x, cz - hd, y + 2, Material.GLASS_PANE);
-                cityAdd(spots, mats, w, cx + x, cz + hd, y + 2, Material.GLASS_PANE);
+                for (int level = 2; level <= 3; level++) {
+                    cityAdd(spots, mats, w, cx + x, cz - hd, y + level, Material.GLASS_PANE);
+                    cityAdd(spots, mats, w, cx + x, cz + hd, y + level, Material.GLASS_PANE);
+                }
             }
-            cityAdd(spots, mats, w, cx - hw, cz, y + 2, Material.GLASS_PANE);
-            cityAdd(spots, mats, w, cx + hw, cz, y + 2, Material.GLASS_PANE);
+            for (int z : new int[]{-hd + 2, hd - 2}) {
+                for (int level = 2; level <= 3; level++) {
+                    cityAdd(spots, mats, w, cx - hw, cz + z, y + level, Material.GLASS_PANE);
+                    cityAdd(spots, mats, w, cx + hw, cz + z, y + level, Material.GLASS_PANE);
+                }
+            }
         }
 
         private void cityDoor(List<Location> spots, Map<Location, Material> mats, Map<Location, String> states,
@@ -8080,17 +8184,20 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         private void cityGableRoof(List<Location> spots, Map<Location, Material> mats, World w,
                                    int cx, int cz, int y, int width, int depth, Material stair, Material ridge) {
             int hw = width / 2, hd = depth / 2;
-            for (int step = 0; step < 3; step++) {
-                int z1 = -hd + step, z2 = hd - step;
+            int halfDepth = Math.max(2, hd);
+            // Every roof row is continuous. This avoids the floating, disconnected
+            // stair strips visible in the previous screenshots.
+            for (int step = 0; step < halfDepth; step++) {
+                int z1 = -hd + step;
+                int z2 = hd - step;
                 for (int x = -hw; x <= hw; x++) {
                     cityAdd(spots, mats, w, cx + x, cz + z1, y + step, stair);
-                    cityAdd(spots, mats, w, cx + x, cz + z2, y + step, stair);
+                    if (z2 != z1) cityAdd(spots, mats, w, cx + x, cz + z2, y + step, stair);
                 }
             }
+            int ridgeY = y + Math.max(1, halfDepth - 1);
             for (int x = -hw; x <= hw; x++) {
-                for (int z = -hd + 3; z <= hd - 3; z++) {
-                    cityAdd(spots, mats, w, cx + x, cz + z, y + 3, ridge);
-                }
+                cityAdd(spots, mats, w, cx + x, cz, ridgeY, ridge);
             }
         }
 
@@ -8164,7 +8271,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private final class BuilderAI {
         boolean stepBuild(Zombie bot, Player owner, NullBot data, CivilTask task, long now) {
-            if (task.isComplete()) return false;
+            if (task.isComplete()) {
+                activatePortalFrame(task, data);
+                return false;
+            }
             if (now - data.lastWorkStepMs < 90L) return true;
             data.lastWorkStepMs = now;
 
@@ -8199,6 +8309,33 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 task.cursorIndex++;
                 return true;
             }
+
+            String reservationKey = cityBlockKey(spot);
+            UUID reservationOwner = cityBuildBlockOwners.get(reservationKey);
+            Long reservationTime = cityBuildBlockLockTimes.get(reservationKey);
+            if (reservationOwner != null && !reservationOwner.equals(data.botId)
+                    && reservationTime != null && now - reservationTime < 20_000L) {
+                NullBot other = activeBots.get(reservationOwner);
+                if (other != null) {
+                    data.recordAction("Попросил " + other.personaName + " освободить общий строительный блок");
+                    other.recordAction("Обсуждает с " + data.personaName + " конфликт строительных координат");
+                }
+                Long lastNotice = cityBuildConflictNotices.get(reservationKey);
+                if (lastNotice == null || now - lastNotice > 8_000L) {
+                    cityBuildConflictNotices.put(reservationKey, now);
+                    for (Player nearby : bot.getWorld().getPlayers()) {
+                        if (nearby.getLocation().distanceSquared(spot) <= 24.0 * 24.0) {
+                            nearby.sendMessage(Component.text("[NULL TALK] " + data.personaName
+                                    + ": Здесь уже работает другой строитель. Согласуем участок и не будем ставить блоки друг в друга.", NamedTextColor.GRAY));
+                        }
+                    }
+                }
+                stopHorizontalVelocity(bot);
+                return true;
+            }
+            // A stale lock is reclaimed if a builder vanished or got stuck.
+            cityBuildBlockOwners.put(reservationKey, data.botId);
+            cityBuildBlockLockTimes.put(reservationKey, now);
 
             // Строитель подходит к колонне блока по земле. Высота крыши/башни не должна
             // заставлять навигацию пытаться идти прямо в воздух: блоки ставятся в рабочем радиусе.
@@ -8239,7 +8376,10 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     }
                 }
                 task.completedCount++;
+                cityBuildBlockOwners.remove(reservationKey, data.botId);
+                cityBuildBlockLockTimes.remove(reservationKey);
                 task.cursorIndex++;
+                if (task.isComplete()) activatePortalFrame(task, data);
                 return !task.isComplete();
             }
             if (targetBlock.getType().isAir() || targetBlock.isLiquid() || task.kind == CivilTaskKind.REPAIR_STRUCTURE) {
@@ -8258,14 +8398,70 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     task.completedCount++;
                     data.recordAction("Построил " + placementMaterial.name().toLowerCase(Locale.ROOT) + " (" + task.completedCount + "/" + task.targetAmount + ")");
                 } else {
+                    cityBuildBlockOwners.remove(reservationKey, data.botId);
+                    cityBuildBlockLockTimes.remove(reservationKey);
                     return false;
                 }
             } else {
                 // Блок занят и не может быть заменён: пропускаем его, не зацикливаясь.
                 task.completedCount++;
             }
+            cityBuildBlockOwners.remove(reservationKey, data.botId);
+            cityBuildBlockLockTimes.remove(reservationKey);
             task.cursorIndex++;
+            if (task.isComplete()) activatePortalFrame(task, data);
             return !task.isComplete();
+        }
+
+        private void activatePortalFrame(CivilTask task, NullBot data) {
+            if (task.plannedMaterials.isEmpty()
+                    || !task.plannedMaterials.containsValue(Material.OBSIDIAN)) return;
+            int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+            int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+            World world = null;
+            for (Map.Entry<Location, Material> entry : task.plannedMaterials.entrySet()) {
+                if (entry.getValue() != Material.OBSIDIAN) continue;
+                Location l = entry.getKey();
+                world = l.getWorld();
+                minX = Math.min(minX, l.getBlockX()); maxX = Math.max(maxX, l.getBlockX());
+                minY = Math.min(minY, l.getBlockY()); maxY = Math.max(maxY, l.getBlockY());
+                minZ = Math.min(minZ, l.getBlockZ()); maxZ = Math.max(maxZ, l.getBlockZ());
+            }
+            if (world == null || maxX - minX != 4 || maxY - minY != 4 || maxZ != minZ) return;
+            // Do not light an incomplete frame. All four sides must really be obsidian.
+            int frameZ = minZ;
+            for (int y = minY; y <= maxY; y++) {
+                if (world.getBlockAt(minX, y, frameZ).getType() != Material.OBSIDIAN
+                        || world.getBlockAt(maxX, y, frameZ).getType() != Material.OBSIDIAN) return;
+            }
+            for (int x = minX; x <= maxX; x++) {
+                if (world.getBlockAt(x, minY, frameZ).getType() != Material.OBSIDIAN
+                        || world.getBlockAt(x, maxY, frameZ).getType() != Material.OBSIDIAN) return;
+            }
+            boolean changed = false;
+            for (int x = minX + 1; x < maxX; x++) {
+                for (int y = minY + 1; y < maxY; y++) {
+                    Block inside = world.getBlockAt(x, y, frameZ);
+                    if (inside.getType().isAir() || inside.getType() == Material.FIRE
+                            || inside.getType() == Material.NETHER_PORTAL) {
+                        inside.setType(Material.NETHER_PORTAL, false);
+                        try { inside.setBlockData(Bukkit.createBlockData("minecraft:nether_portal[axis=x]"), false); }
+                        catch (IllegalArgumentException ignored) { }
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                world.playSound(new Location(world, (minX + maxX) / 2.0, minY + 1, frameZ + 0.5),
+                        Sound.BLOCK_PORTAL_TRIGGER, 1.0f, 1.0f);
+                data.recordAction("Завершив рамку та активував портал у Незер");
+            }
+        }
+
+        private String cityBlockKey(Location location) {
+            return location.getWorld().getUID() + ":" + location.getBlockX() + ":"
+                    + location.getBlockY() + ":" + location.getBlockZ();
         }
 
         boolean stepAutonomous(Zombie bot, Player owner, NullBot data, long now) {
