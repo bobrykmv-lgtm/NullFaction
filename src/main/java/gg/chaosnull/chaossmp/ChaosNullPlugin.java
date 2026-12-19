@@ -123,7 +123,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
     private static final long APPLE_TICK_EFFECT_MS = 350L;
-    private static final long APPLE_REUSE_COOLDOWN_MS = 4_500L;
+    private static final long APPLE_REUSE_COOLDOWN_MS = 6_500L;
 
     private static final long COBWEB_MIN_REACTION_DELAY_MS = 950L;
     private static final long COBWEB_BOT_COOLDOWN_MS = 7_500L;
@@ -134,7 +134,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final long MACE_STRIKE_COOLDOWN_MS = 950L;
     private static final long SPEAR_STRIKE_COOLDOWN_MS = 750L;
     private static final int COMBAT_GROUP_UNIT_SIZE = 4;
-    private static final int DEFAULT_ROLE_TOTEMS = 4;
+    private static final int DEFAULT_ROLE_TOTEMS = 1;
 
     private static final long BOW_NORMAL_COOLDOWN_MS = 22_000L;
     private static final long BOW_HARDCORE_COOLDOWN_MS = 8_500L;
@@ -662,7 +662,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             getLogger().info("bot-config.max-total-bots: старое значение 30 заменено на " + DEFAULT_MAX_TOTAL_BOTS);
         }
         maxTotalBots = Math.max(1, Math.min(ABSOLUTE_MAX_BOTS, configuredTotal));
-        goldenApplesPerBot = Math.max(0, getConfig().getInt("bot-config.golden-apples-per-bot", 32));
+        goldenApplesPerBot = Math.max(0, Math.min(12, getConfig().getInt("bot-config.golden-apples-per-bot", 8)));
         cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 24));
         xpBottlesPerBot = Math.max(0, getConfig().getInt("bot-config.xp-bottles-per-bot", 64));
         endStonesPerBot = Math.max(0, getConfig().getInt("bot-config.end-stones-per-bot", 64));
@@ -670,7 +670,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         arrowsPerBot = Math.max(0, getConfig().getInt("bot-config.arrows-per-bot", 32));
         windChargesPerBot = Math.max(0, getConfig().getInt("bot-config.wind-charges-per-bot", 32));
         fireworksPerBot = Math.max(0, getConfig().getInt("bot-config.fireworks-per-bot", 24));
-        combatRoleTotems = Math.max(0, getConfig().getInt("bot-config.totems-per-role-bot", DEFAULT_ROLE_TOTEMS));
+        combatRoleTotems = Math.max(0, Math.min(2, getConfig().getInt("bot-config.totems-per-role-bot", DEFAULT_ROLE_TOTEMS)));
         botHealThresholdHp = Math.max(1.0, Math.min(BOT_MAX_HP, getConfig().getDouble("bot-config.heal-threshold-hp", 8.0)));
 
         formationBackDistance = Math.max(1.2, getConfig().getDouble("bot-config.formation.back-distance", 2.4));
@@ -3370,16 +3370,14 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private NullRole resolveSpawnRoleForBatch(UUID ownerId, int batchIndex, int batchTotal, NullRole explicitRole) {
         if (explicitRole != null) return explicitRole;
-        if (batchTotal < 4) return NullRole.SOLDIER;
+        // Спецроли ограничены двумя бойцами каждого типа на владельца.
+        // Остальные NPC становятся обычными солдатами, чтобы основная масса
+        // армии участвовала в обычном ближнем/дальнем бою.
+        if (batchTotal < 6) return NullRole.SOLDIER;
 
-        int existingMacers = countOwnerRole(ownerId, NullRole.MACERS);
-        int existingMe = countOwnerRole(ownerId, NullRole.ME);
-        int existingSe = countOwnerRole(ownerId, NullRole.SE);
-
-        int targetGroupQuota = batchTotal >= 24 ? 8 : COMBAT_GROUP_UNIT_SIZE;
-        if (existingMacers < targetGroupQuota) return NullRole.MACERS;
-        if (existingMe < targetGroupQuota) return NullRole.ME;
-        if (existingSe < targetGroupQuota) return NullRole.SE;
+        if (countOwnerRole(ownerId, NullRole.MACERS) < 2) return NullRole.MACERS;
+        if (countOwnerRole(ownerId, NullRole.ME) < 2) return NullRole.ME;
+        if (countOwnerRole(ownerId, NullRole.SE) < 2) return NullRole.SE;
         return NullRole.SOLDIER;
     }
 
@@ -3398,6 +3396,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         int existingCount = getActiveUnstoppedBotsByOwner(leader.getUniqueId()).size();
         int spawnedCount = 0;
+
+        // Жёсткий лимит спецролей действует и при ручном выборе роли.
+        if (explicitRole == NullRole.MACERS || explicitRole == NullRole.ME || explicitRole == NullRole.SE) {
+            int remainingRoleSlots = Math.max(0, 2 - countOwnerRole(leader.getUniqueId(), explicitRole));
+            if (count > remainingRoleSlots) {
+                sendBotDirect(leader, "<yellow>Для роли <white>" + explicitRole.displayName
+                        + " <yellow>доступно ещё только <white>" + remainingRoleSlots + " <yellow>мест(а). Лимит: 2.");
+                count = remainingRoleSlots;
+            }
+            if (count <= 0) return 0;
+        }
 
         // Общий лимит защищает сервер от перегрузки
         int freeSlots = Math.max(0, maxTotalBots - activeBots.size());
@@ -5032,11 +5041,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             defBool("combat_use_wind_charges", true, "Использование зарядов ветра в бою");
             defBool("combat_use_webs", true, "Использование паутины в бою");
 
-            defLong("reaction_delay", 350L, 0L, 10000L, "Базовая задержка реакции (мс)");
-            defLong("reaction_randomness", 150L, 0L, 10000L, "Случайная добавка к реакции (мс)");
+            defLong("reaction_delay", 900L, 0L, 10000L, "Базовая задержка реакции (мс)");
+            defLong("reaction_randomness", 450L, 0L, 10000L, "Случайная добавка к реакции (мс)");
             defLong("web_cooldown", 12L, 1L, 300L, "Перезарядка паутины (сек)");
             defBool("web_only_in_combat", true, "Ставить паутину только в бою");
-            defLong("pearl_reaction_delay", 700L, 0L, 10000L, "Задержка реакции на перл (мс)");
+            defLong("pearl_reaction_delay", 1500L, 0L, 10000L, "Задержка реакции на перл (мс)");
             defBool("target_prediction", true, "Предсказание движения цели");
             defBool("perfect_tracking", false, "Идеальное трекинг-наведение без погрешностей");
 
@@ -5092,6 +5101,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (!cfg.isSet(path)) {
                     current.put(key, def);
                     continue;
+                }
+                // Миграция старых значений: ранее боты реагировали почти мгновенно.
+                // Обновляем только стандартные старые значения, не трогая ручные настройки владельца.
+                if (key.equals("reaction_delay") && cfg.getLong(path, -1L) == 350L) {
+                    cfg.set(path, 900L);
+                } else if (key.equals("reaction_randomness") && cfg.getLong(path, -1L) == 150L) {
+                    cfg.set(path, 450L);
+                } else if (key.equals("pearl_reaction_delay") && cfg.getLong(path, -1L) == 700L) {
+                    cfg.set(path, 1500L);
                 }
                 if (def instanceof Boolean) {
                     current.put(key, cfg.getBoolean(path, (Boolean) def));
@@ -6017,7 +6035,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return false;
             }
 
-            if (ThreadLocalRandom.current().nextInt(100) >= 28) {
+            if (ThreadLocalRandom.current().nextInt(100) >= 18) {
                 data.lastCobwebMs = now - (COBWEB_BOT_COOLDOWN_MS - 1_200L);
                 return false;
             }
