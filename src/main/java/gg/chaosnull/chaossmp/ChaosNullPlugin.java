@@ -262,6 +262,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private final NullCitySystem nullCitySystem = new NullCitySystem();
     private final NullGovernanceSystem nullGovernanceSystem = new NullGovernanceSystem();
     private final VillageLifeSystem villageLifeSystem = new VillageLifeSystem();
+    private final NullTownOperationsSystem nullTownOperationsSystem = new NullTownOperationsSystem();
 
     private ItemStack[] savedBotArmor = new ItemStack[4];
     private ItemStack savedBotSword = null;
@@ -337,6 +338,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         this.botAiTask = Bukkit.getScheduler().runTaskTimer(this, this::tickBots, 2L, 2L);
         Bukkit.getScheduler().runTaskTimer(this, nullGovernanceSystem::tick, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(this, villageLifeSystem::tick, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(this, nullTownOperationsSystem::tick, 20L, 20L);
         Bukkit.getScheduler().runTaskLater(this, this::restoreBotRoster, 40L);
 
         getLogger().info("ChaosNull (LeafMC 1.21.11) включён. Лидер: " + (leaderName.isEmpty() ? "не назначен" : leaderName)
@@ -733,6 +735,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         battlefieldMemory.loadFromConfig(getConfig());
         nullGovernanceSystem.loadFromConfig(getConfig());
         villageLifeSystem.loadFromConfig(getConfig());
+        nullTownOperationsSystem.loadFromConfig(getConfig());
     }
 
     private void saveData() {
@@ -835,6 +838,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("ai-civilization.social-banter-interval-ms", socialBanterIntervalMs);
         nullGovernanceSystem.saveToConfig(getConfig());
         villageLifeSystem.saveToConfig(getConfig());
+        nullTownOperationsSystem.saveToConfig(getConfig());
         getConfig().set("raiders.allow-tnt", allowTntRaiding);
         getConfig().set("raiders.allow-fire", allowFireRaiding);
         getConfig().set("raiders.leader-safe-radius", protectedRadiusFromLeader);
@@ -1778,6 +1782,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
         if (sub.equals("village")) {
             return villageLifeSystem.handleCommand(sender, args);
+        }
+        if (sub.equals("town")) {
+            return nullTownOperationsSystem.handleCommand(sender, args);
         }
         if (sub.equals("info")) {
             sendFactionInfo(sender);
@@ -6859,6 +6866,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (now >= nextGuardSwap) rotateGuard(now);
             if (now >= nextDepositAt) {
                 processMinerDeliveries(now);
+                harvestMatureVillageCrops();
                 nextDepositAt = now + 30_000L;
                 saveData();
             }
@@ -6954,6 +6962,68 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 NullBot b = activeBots.get(id); if (b != null) b.recordAction("Завершив збори та повернувся до роботи");
             }
             meetingParticipants.clear(); meetingEndsAt = 0L; meetingCenter = null;
+        }
+
+        /**
+         * Harvests only mature crops growing on farmland near the established NULL town.
+         * The crop is replanted immediately, and the produce is deposited into the virtual warehouse.
+         */
+        private void harvestMatureVillageCrops() {
+            Location center = nullCitySystem.center;
+            if (center == null || center.getWorld() == null) return;
+            World world = center.getWorld();
+            int cx = center.getBlockX();
+            int cy = center.getBlockY();
+            int cz = center.getBlockZ();
+            int harvestedBlocks = 0;
+            final int maxBlocksPerCycle = 48;
+            Entity harvestActor = null;
+            for (NullBot candidate : activeBots.values()) {
+                Entity entity = Bukkit.getEntity(candidate.botId);
+                if (entity instanceof Zombie zombie && zombie.isValid() && !zombie.isDead()
+                        && zombie.getWorld().equals(world)) {
+                    harvestActor = zombie;
+                    break;
+                }
+            }
+            if (harvestActor == null) return;
+
+            for (int x = cx - 48; x <= cx + 48 && harvestedBlocks < maxBlocksPerCycle; x++) {
+                for (int z = cz - 48; z <= cz + 48 && harvestedBlocks < maxBlocksPerCycle; z++) {
+                    for (int y = Math.max(world.getMinHeight() + 1, cy - 4);
+                         y <= Math.min(world.getMaxHeight() - 2, cy + 8) && harvestedBlocks < maxBlocksPerCycle; y++) {
+                        Block cropBlock = world.getBlockAt(x, y, z);
+                        Material crop = cropBlock.getType();
+                        if (crop != Material.WHEAT && crop != Material.CARROTS && crop != Material.POTATOES) continue;
+                        Block soil = cropBlock.getRelative(0, -1, 0);
+                        if (soil.getType() != Material.FARMLAND) continue;
+                        if (!(cropBlock.getBlockData() instanceof org.bukkit.block.data.Ageable ageable)) continue;
+                        if (ageable.getAge() < ageable.getMaximumAge()) continue;
+                        if (!botMayChange(harvestActor, cropBlock, Material.AIR)) continue;
+
+                        int amount;
+                        Material produce;
+                        if (crop == Material.WHEAT) {
+                            produce = Material.WHEAT;
+                            amount = 1 + ThreadLocalRandom.current().nextInt(2);
+                            warehouse.merge(Material.WHEAT_SEEDS, 1 + ThreadLocalRandom.current().nextInt(3), Integer::sum);
+                        } else if (crop == Material.CARROTS) {
+                            produce = Material.CARROT;
+                            amount = 2 + ThreadLocalRandom.current().nextInt(3);
+                        } else {
+                            produce = Material.POTATO;
+                            amount = 2 + ThreadLocalRandom.current().nextInt(3);
+                        }
+                        warehouse.merge(produce, amount, Integer::sum);
+                        ageable.setAge(0);
+                        cropBlock.setBlockData(ageable, false);
+                        harvestedBlocks++;
+                    }
+                }
+            }
+            if (harvestedBlocks > 0) {
+                getLogger().info("[NULL VILLAGE] Собрано и заново посажено зрелых культур: " + harvestedBlocks);
+            }
         }
 
         private void processMinerDeliveries(long now) {
@@ -7074,6 +7144,202 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             villageTreasuryDiamonds += cost;
             player.sendMessage(Component.text("Куплено " + amount + " × " + material.name() + " за " + cost + " алмазів.", NamedTextColor.GREEN));
             saveData();
+        }
+    }
+
+    /**
+     * Persistent town operations layer. This coordinates work shifts, household/community
+     * groups, vacancies and daily civic events without replacing the combat AI or the
+     * existing four core professions. Job labels are assignments, not fake Bukkit entities.
+     */
+    private final class NullTownOperationsSystem {
+        private final Map<UUID, String> jobAssignments = new LinkedHashMap<>();
+        private final Map<UUID, String> householdAssignments = new LinkedHashMap<>();
+        private final Map<String, Long> lastJobNotice = new HashMap<>();
+        private final Deque<String> townNews = new ArrayDeque<>();
+        private long nextDailyCycleAt;
+        private long nextCivicEventAt;
+        private long dayNumber;
+        private String currentShift = "DAY";
+        private String currentEvent = "Немає запланованої події";
+
+        void loadFromConfig(org.bukkit.configuration.file.FileConfiguration cfg) {
+            jobAssignments.clear();
+            householdAssignments.clear();
+            ConfigurationSection jobs = cfg.getConfigurationSection("town.operations.jobs");
+            if (jobs != null) for (String key : jobs.getKeys(false)) {
+                try { jobAssignments.put(UUID.fromString(key), jobs.getString(key, "")); }
+                catch (IllegalArgumentException ignored) { }
+            }
+            ConfigurationSection homes = cfg.getConfigurationSection("town.operations.households");
+            if (homes != null) for (String key : homes.getKeys(false)) {
+                try { householdAssignments.put(UUID.fromString(key), homes.getString(key, "")); }
+                catch (IllegalArgumentException ignored) { }
+            }
+            nextDailyCycleAt = cfg.getLong("town.operations.next-day", 0L);
+            nextCivicEventAt = cfg.getLong("town.operations.next-event", 0L);
+            dayNumber = Math.max(0L, cfg.getLong("town.operations.day-number", 0L));
+            currentShift = cfg.getString("town.operations.shift", "DAY");
+            currentEvent = cfg.getString("town.operations.current-event", "Немає запланованої події");
+            for (String line : cfg.getStringList("town.operations.news")) townNews.addLast(line);
+            while (townNews.size() > 12) townNews.removeFirst();
+        }
+
+        void saveToConfig(org.bukkit.configuration.file.FileConfiguration cfg) {
+            cfg.set("town.operations.jobs", null);
+            for (Map.Entry<UUID, String> e : jobAssignments.entrySet()) cfg.set("town.operations.jobs." + e.getKey(), e.getValue());
+            cfg.set("town.operations.households", null);
+            for (Map.Entry<UUID, String> e : householdAssignments.entrySet()) cfg.set("town.operations.households." + e.getKey(), e.getValue());
+            cfg.set("town.operations.next-day", nextDailyCycleAt);
+            cfg.set("town.operations.next-event", nextCivicEventAt);
+            cfg.set("town.operations.day-number", dayNumber);
+            cfg.set("town.operations.shift", currentShift);
+            cfg.set("town.operations.current-event", currentEvent);
+            cfg.set("town.operations.news", new ArrayList<>(townNews));
+        }
+
+        void tick() {
+            if (activeBots.isEmpty()) return;
+            long now = System.currentTimeMillis();
+            if (nextDailyCycleAt == 0L) nextDailyCycleAt = now + 24L * 60L * 60L * 1000L;
+            if (nextCivicEventAt == 0L) nextCivicEventAt = now + 15L * 60L * 1000L;
+            long elapsed = Math.floorMod(now, 24L * 60L * 60L * 1000L);
+            String shift = elapsed < 6L * 60L * 60L * 1000L ? "NIGHT"
+                    : elapsed < 12L * 60L * 60L * 1000L ? "MORNING"
+                    : elapsed < 19L * 60L * 60L * 1000L ? "DAY" : "EVENING";
+            if (!shift.equals(currentShift)) {
+                currentShift = shift;
+                addNews("Зміна розпорядку: " + shiftName(shift) + ".");
+            }
+            if (now >= nextDailyCycleAt) {
+                dayNumber++;
+                nextDailyCycleAt = now + 24L * 60L * 60L * 1000L;
+                rotateAssignments();
+                addNews("Розпочався робочий день №" + dayNumber + ". Керівники перевірили потреби міста.");
+                saveData();
+            }
+            if (now >= nextCivicEventAt) {
+                scheduleCivicEvent();
+                nextCivicEventAt = now + 90L * 60L * 1000L;
+                saveData();
+            }
+            ensureAssignments();
+        }
+
+        private void ensureAssignments() {
+            for (Map.Entry<UUID, NullBot> e : activeBots.entrySet()) {
+                UUID id = e.getKey();
+                NullBot bot = e.getValue();
+                if (bot == null) continue;
+                jobAssignments.putIfAbsent(id, defaultJob(bot));
+                householdAssignments.putIfAbsent(id, "Громада " + (Math.floorMod(bot.spawnOrder, 4) + 1));
+            }
+            jobAssignments.keySet().removeIf(id -> !activeBots.containsKey(id));
+            householdAssignments.keySet().removeIf(id -> !activeBots.containsKey(id));
+        }
+
+        private String defaultJob(NullBot bot) {
+            return switch (bot.getEffectiveProfession()) {
+                case BUILDERS -> "Будівельник";
+                case RAIDERS -> "Розвідник";
+                case GATHERERS -> "Постачальник ресурсів";
+                case FIGHTERS -> "Охоронець";
+            };
+        }
+
+        private void rotateAssignments() {
+            ensureAssignments();
+            // Daily review: scarce food shifts some gatherers to farm duty; builders remain builders.
+            int food = villageLifeSystem.warehouse.getOrDefault(Material.BREAD, 0)
+                    + villageLifeSystem.warehouse.getOrDefault(Material.WHEAT, 0);
+            for (Map.Entry<UUID, NullBot> e : activeBots.entrySet()) {
+                NullBot bot = e.getValue();
+                if (bot == null) continue;
+                if (bot.getEffectiveProfession() == Profession.GATHERERS) {
+                    jobAssignments.put(e.getKey(), food < 48 ? "Фермер і постачальник їжі" : "Шахтар і збирач ресурсів");
+                } else if (bot.getEffectiveProfession() == Profession.BUILDERS) {
+                    jobAssignments.put(e.getKey(), "Будівельник та ремонтник");
+                } else if (bot.getEffectiveProfession() == Profession.FIGHTERS) {
+                    jobAssignments.put(e.getKey(), "Охоронець міста");
+                } else {
+                    jobAssignments.put(e.getKey(), "Розвідник та експедиційний боєць");
+                }
+            }
+        }
+
+        private void scheduleCivicEvent() {
+            String[] events = {
+                    "Збори працівників складу та облік запасів",
+                    "Ярмарок: торговці обговорюють ціни та попит",
+                    "Засідання керівників районів",
+                    "Громадська зустріч сусідів біля площі",
+                    "Планування будівельних робіт на наступний день",
+                    "Вечірня розмова мешканців біля ратуші"
+            };
+            currentEvent = events[(int)Math.floorMod(dayNumber + System.currentTimeMillis() / (90L * 60L * 1000L), events.length)];
+            addNews("Міська подія: " + currentEvent + ".");
+            for (Map.Entry<UUID, NullBot> e : activeBots.entrySet()) {
+                NullBot bot = e.getValue();
+                if (bot != null) bot.recordAction("Міська подія: " + currentEvent);
+            }
+        }
+
+        private void addNews(String line) {
+            townNews.addLast("[День " + dayNumber + "] " + line);
+            while (townNews.size() > 12) townNews.removeFirst();
+        }
+
+        private String shiftName(String shift) {
+            return switch (shift) {
+                case "NIGHT" -> "ніч";
+                case "MORNING" -> "ранок";
+                case "EVENING" -> "вечір";
+                default -> "денна зміна";
+            };
+        }
+
+        boolean handleCommand(CommandSender sender, String[] args) {
+            String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "status";
+            if (action.equals("status")) {
+                sender.sendMessage(Component.text("=== ОПЕРАЦІЇ МІСТА NULL ===", NamedTextColor.GOLD));
+                sender.sendMessage(Component.text("День: " + dayNumber + " | Зміна: " + shiftName(currentShift), NamedTextColor.YELLOW));
+                sender.sendMessage(Component.text("Подія: " + currentEvent, NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("Призначено робіт: " + jobAssignments.size() + " | громад: " + new HashSet<>(householdAssignments.values()).size(), NamedTextColor.GRAY));
+                return true;
+            }
+            if (action.equals("jobs")) {
+                sender.sendMessage(Component.text("=== РОБОЧІ МІСЦЯ ===", NamedTextColor.GOLD));
+                for (Map.Entry<UUID, String> e : jobAssignments.entrySet()) sender.sendMessage(Component.text(botName(e.getKey()) + " — " + e.getValue(), NamedTextColor.GRAY));
+                return true;
+            }
+            if (action.equals("communities")) {
+                sender.sendMessage(Component.text("=== СУСІДСЬКІ ГРОМАДИ ===", NamedTextColor.GOLD));
+                Map<String, List<String>> groups = new LinkedHashMap<>();
+                for (Map.Entry<UUID, String> e : householdAssignments.entrySet()) groups.computeIfAbsent(e.getValue(), k -> new ArrayList<>()).add(botName(e.getKey()));
+                for (Map.Entry<String, List<String>> e : groups.entrySet()) sender.sendMessage(Component.text(e.getKey() + ": " + String.join(", ", e.getValue()), NamedTextColor.GRAY));
+                return true;
+            }
+            if (action.equals("vacancies")) {
+                sender.sendMessage(Component.text("=== ВАКАНСІЇ МІСТА ===", NamedTextColor.GOLD));
+                sender.sendMessage(Component.text("Фермер — потрібен, якщо запас хліба та пшениці менший за 48.", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("Шахтар — потрібен для поповнення каменю, вугілля та заліза.", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("Комірник — потрібен для фізичного сортування складу (ще не автоматизовано).", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("Незер-добувач — вакансія зарезервована до реалізації безпечної експедиційної логіки.", NamedTextColor.GRAY));
+                return true;
+            }
+            if (action.equals("news")) {
+                sender.sendMessage(Component.text("=== МІСЬКІ НОВИНИ ===", NamedTextColor.GOLD));
+                if (townNews.isEmpty()) sender.sendMessage(Component.text("Новин поки немає.", NamedTextColor.GRAY));
+                for (String line : townNews) sender.sendMessage(Component.text(line, NamedTextColor.GRAY));
+                return true;
+            }
+            sender.sendMessage(Component.text("Команди: /chaosnull town status|jobs|communities|vacancies|news", NamedTextColor.YELLOW));
+            return true;
+        }
+
+        private String botName(UUID id) {
+            NullBot bot = activeBots.get(id);
+            return bot == null ? id.toString().substring(0, 8) : bot.personaName;
         }
     }
 
@@ -7522,25 +7788,26 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             }
             // Даже небольшой отряд строит полный набор базы: шахту, магазин, кузницу и ремонтную мастерскую.
             if (!cityWorkers.isEmpty()) {
-                for (int feature = cityWorkers.size(); feature < 10; feature++) {
+                for (int feature = cityWorkers.size(); feature < 11; feature++) {
                     int workerIndex = feature % cityWorkers.size();
                     NullBot worker = cityWorkers.get(workerIndex);
                     Zombie workerEntity = cityWorkerEntities.get(workerIndex);
-                    String extraZone = switch (feature % 10) {
+                    String extraZone = switch (feature % 11) {
                         case 0 -> "центральная площадь";
                         case 1 -> "жилой квартал";
                         case 2 -> "дороги";
-                        case 3, 6 -> "магазин и склад";
+                        case 3, 6 -> "магазин и кафе";
                         case 4 -> "ферма";
                         case 5 -> "шахта";
                         case 7 -> "кузница";
                         case 8 -> "мастерская ремонта";
-                        default -> "оборонительный периметр";
+                        case 9 -> "большой центральный склад";
+                        default -> "большая внешняя стена и башни";
                     };
                     worker.cityBuildQueue.addLast(createCityTask(workerEntity, worker, feature, extraZone));
                 }
             }
-            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 10 строительных этапов распределен между ними.", NamedTextColor.GREEN));
+            leader.sendMessage(Component.text("[NULL CITY] Проект утвержден. " + assigned + " нулловцев получили участки; полный набор из 11 строительных этапов распределен между ними.", NamedTextColor.GREEN));
             leader.sendMessage(Component.text("Городские макеты строятся системным строительным резервом; личные инвентари ботов не расходуются.", NamedTextColor.AQUA));
         }
 
@@ -7553,7 +7820,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             int ox = origin.getBlockX();
             int oz = origin.getBlockZ();
             int baseY = (int) Math.floor(resolveGroundY(world, ox, oz, center.getY()));
-            int type = Math.floorMod(index, 10);
+            int type = Math.floorMod(index, 11);
             Map<Location, Material> materials = new LinkedHashMap<>();
             Map<Location, String> states = new LinkedHashMap<>();
 
@@ -7667,32 +7934,60 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     cityLantern(spots, materials, world, ox - 3, oz - 2, baseY + 2);
                     cityLantern(spots, materials, world, ox + 3, oz - 2, baseY + 2);
                 }
-                default -> { // Complete perimeter wall with one controlled gate and four towers
-                    int wallRadius = 40;
+                case 9 -> { // Large central warehouse with storage aisles and loading yard
+                    cityFloor(spots, materials, world, ox, oz, baseY, 17, 13, Material.STONE_BRICKS);
+                    cityRoomWalls(spots, materials, states, world, ox, oz, baseY, 17, 13, 6,
+                            Material.SPRUCE_PLANKS, Material.STONE_BRICKS, true);
+                    cityWindows(spots, materials, world, ox, oz, baseY, 17, 13);
+                    cityDoor(spots, materials, states, world, ox, oz + 6, baseY + 1, Material.SPRUCE_DOOR, "south");
+                    // Broad roof: a stepped gable that fully covers the 17x13 building.
+                    cityGableRoof(spots, materials, world, ox, oz, baseY + 6, 17, 13,
+                            Material.SPRUCE_STAIRS, Material.SPRUCE_PLANKS);
+                    // Two long storage aisles with clear walking lanes between them.
+                    for (int z : new int[]{-4, -2, 2, 4}) {
+                        for (int x : new int[]{-6, -4, 4, 6}) {
+                            cityAdd(spots, materials, world, ox + x, oz + z, baseY + 1,
+                                    ((x + z) % 2 == 0) ? Material.BARREL : Material.CHEST);
+                        }
+                    }
+                    for (int x : new int[]{-2, 0, 2}) {
+                        cityAdd(spots, materials, world, ox + x, oz - 5, baseY + 1, Material.CRAFTING_TABLE);
+                    }
+                    cityAdd(spots, materials, world, ox - 7, oz, baseY + 1, Material.BARREL);
+                    cityAdd(spots, materials, world, ox + 7, oz, baseY + 1, Material.BARREL);
+                    cityAdd(spots, materials, world, ox - 7, oz - 5, baseY + 1, Material.LECTERN);
+                    cityAdd(spots, materials, world, ox + 7, oz - 5, baseY + 1, Material.SMITHING_TABLE);
+                    cityLantern(spots, materials, world, ox - 7, oz + 5, baseY + 4);
+                    cityLantern(spots, materials, world, ox + 7, oz + 5, baseY + 4);
+                    cityYard(spots, materials, world, ox, oz + 9, baseY, 19, 7);
+                    cityPath(spots, materials, world, ox, oz + 7, baseY, 5);
+                }
+                default -> { // Massive perimeter wall with controlled gate and reinforced towers
+                    int wallRadius = 64;
                     for (int degree = 0; degree < 360; degree++) {
                         double a = Math.toRadians(degree);
                         int x = ox + (int)Math.round(Math.cos(a) * wallRadius);
                         int z = oz + (int)Math.round(Math.sin(a) * wallRadius);
                         boolean gate = Math.abs(x - ox) <= 2 && z > oz + wallRadius - 2;
                         if (gate) continue;
-                        for (int y = 0; y <= 4; y++) {
-                            Material wallMat = y == 0 ? Material.STONE_BRICKS : (y == 4 ? Material.STONE_BRICK_WALL : Material.MOSSY_STONE_BRICKS);
+                        for (int y = 0; y <= 6; y++) {
+                            Material wallMat = y == 0 ? Material.STONE_BRICKS : (y == 6 ? Material.STONE_BRICK_WALL : Material.MOSSY_STONE_BRICKS);
                             cityAdd(spots, materials, world, x, z, baseY + y, wallMat);
                         }
                     }
                     // Gate piers and a deliberately open 5-block passage for NPC navigation.
                     for (int side : new int[]{-3, 3}) {
-                        for (int y = 0; y <= 4; y++) cityAdd(spots, materials, world, ox + side, oz + wallRadius, baseY + y, Material.CHISELED_STONE_BRICKS);
+                        for (int y = 0; y <= 6; y++) cityAdd(spots, materials, world, ox + side, oz + wallRadius, baseY + y, Material.CHISELED_STONE_BRICKS);
                         cityAdd(spots, materials, world, ox + side, oz + wallRadius - 1, baseY + 1, Material.LANTERN);
                     }
                     for (int[] tower : new int[][]{{0,-wallRadius},{wallRadius,0},{-wallRadius,0}}) {
-                        for (int y = 0; y <= 6; y++) {
+                        for (int y = 0; y <= 9; y++) {
                             cityAdd(spots, materials, world, ox + tower[0] - 2, oz + tower[1] - 2, baseY + y, Material.STONE_BRICKS);
                             cityAdd(spots, materials, world, ox + tower[0] + 2, oz + tower[1] - 2, baseY + y, Material.STONE_BRICKS);
                             cityAdd(spots, materials, world, ox + tower[0] - 2, oz + tower[1] + 2, baseY + y, Material.STONE_BRICKS);
                             cityAdd(spots, materials, world, ox + tower[0] + 2, oz + tower[1] + 2, baseY + y, Material.STONE_BRICKS);
                         }
-                        cityFloor(spots, materials, world, ox + tower[0], oz + tower[1], baseY + 6, 5, 5, Material.SPRUCE_PLANKS);
+                        cityFloor(spots, materials, world, ox + tower[0], oz + tower[1], baseY + 9, 5, 5, Material.SPRUCE_PLANKS);
                     }
                     cityPath(spots, materials, world, ox, oz + wallRadius - 3, baseY, 5);
                 }
@@ -7700,6 +7995,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
             CivilTask task = new CivilTask(CivilTaskKind.BUILD_SHELTER, true, false, null,
                     Math.max(1, spots.size()), spots);
+            // У одной координаты может быть несколько ролей в макете (стена -> окно,
+            // стена -> дверь, пол -> мебель). Оставляем последнюю, наиболее конкретную.
+            Map<Location, Material> uniquePlan = new LinkedHashMap<>();
+            for (Location planned : spots) uniquePlan.put(planned, materials.getOrDefault(planned, Material.COBBLESTONE));
+            spots.clear();
+            spots.addAll(uniquePlan.keySet());
+            materials.clear();
+            materials.putAll(uniquePlan);
+
             task.plannedMaterials.putAll(materials);
             task.plannedBlockData.putAll(states);
             // Beds are real paired blocks, not decorative single blocks.
@@ -7783,7 +8087,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     cityAdd(spots, mats, w, cx + x, cz + z2, y + step, stair);
                 }
             }
-            for (int x = -hw; x <= hw; x++) cityAdd(spots, mats, w, cx + x, cz, y + 3, ridge);
+            for (int x = -hw; x <= hw; x++) {
+                for (int z = -hd + 3; z <= hd - 3; z++) {
+                    cityAdd(spots, mats, w, cx + x, cz + z, y + 3, ridge);
+                }
+            }
         }
 
         private void cityInterior(List<Location> spots, Map<Location, Material> mats, World w,
@@ -7792,6 +8100,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             cityAdd(spots, mats, w, cx + 2, cz - 1, y + 1, Material.BARREL);
             cityAdd(spots, mats, w, cx - 2, cz + 1, y + 1, Material.BOOKSHELF);
             cityAdd(spots, mats, w, cx + 2, cz + 1, y + 1, Material.CRAFTING_TABLE);
+            cityAdd(spots, mats, w, cx - 2, cz + 2, y + 1, Material.SPRUCE_STAIRS);
+            cityAdd(spots, mats, w, cx + 2, cz + 2, y + 1, Material.SPRUCE_STAIRS);
             cityAdd(spots, mats, w, cx, cz - 2, y + 1, Material.RED_CARPET);
             cityAdd(spots, mats, w, cx, cz + 2, y + 1, Material.LANTERN);
             if (!hall) {
@@ -7890,9 +8200,16 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return true;
             }
 
-            if (bot.getLocation().distanceSquared(spot) > 3.2 * 3.2) {
+            // Строитель подходит к колонне блока по земле. Высота крыши/башни не должна
+            // заставлять навигацию пытаться идти прямо в воздух: блоки ставятся в рабочем радиусе.
+            double dx = bot.getLocation().getX() - (spot.getBlockX() + 0.5);
+            double dz = bot.getLocation().getZ() - (spot.getBlockZ() + 0.5);
+            double horizontalDistanceSquared = dx * dx + dz * dz;
+            if (horizontalDistanceSquared > 4.5 * 4.5) {
+                Location approach = new Location(spot.getWorld(), spot.getBlockX() + 0.5,
+                        resolveGroundY(spot.getWorld(), spot.getX(), spot.getZ(), spot.getY()), spot.getBlockZ() + 0.5);
                 bot.setAI(true);
-                moveBotToward(bot, spot, 0.30);
+                moveBotToward(bot, approach, 0.30);
                 return true;
             }
 
@@ -7903,6 +8220,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     && targetBlock.getType() != Material.OBSIDIAN
                     && targetBlock.getType() != Material.END_PORTAL_FRAME
                     && task.kind == CivilTaskKind.BUILD_SHELTER
+                    && targetBlock.getType() != placementMaterial
                     && botMayChange(bot, targetBlock, Material.AIR)) {
                 Material oldType = targetBlock.getType();
                 if (botHarvest(bot, data, targetBlock, oldType)) {
@@ -7910,6 +8228,19 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     data.recordAction("Расчистил место под макет: " + oldType.name().toLowerCase(Locale.ROOT));
                     return true; // та же точка останется активной; на следующем цикле бот поставит блок схемы.
                 }
+            }
+            if (targetBlock.getType() == placementMaterial) {
+                String existingBlockState = task.plannedBlockData.get(spot);
+                if (existingBlockState != null) {
+                    try {
+                        targetBlock.setBlockData(Bukkit.createBlockData(existingBlockState), false);
+                    } catch (IllegalArgumentException invalidState) {
+                        getLogger().warning("Invalid city block state '" + existingBlockState + "': " + invalidState.getMessage());
+                    }
+                }
+                task.completedCount++;
+                task.cursorIndex++;
+                return !task.isComplete();
             }
             if (targetBlock.getType().isAir() || targetBlock.isLiquid() || task.kind == CivilTaskKind.REPAIR_STRUCTURE) {
                 if (botMayChange(bot, targetBlock, placementMaterial)) {
@@ -7929,6 +8260,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 } else {
                     return false;
                 }
+            } else {
+                // Блок занят и не может быть заменён: пропускаем его, не зацикливаясь.
+                task.completedCount++;
             }
             task.cursorIndex++;
             return !task.isComplete();
