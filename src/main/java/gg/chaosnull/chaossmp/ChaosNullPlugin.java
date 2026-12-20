@@ -58,6 +58,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -118,7 +119,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final int ABSOLUTE_MAX_BOTS = 10000;
     private static final int DEFAULT_MAX_TOTAL_BOTS = 10000;
     private static final long PATH_REFRESH_MS = 500L;
-    private static final double BOT_NORMAL_HP = 7.0;
+    private static final double BOT_NORMAL_HP = 8.0;
     private static final double BOT_MAX_HP = 20.0;
 
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
@@ -279,6 +280,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private int goldenApplesPerBot = 32;
     private int cobwebsPerBot = 24;
     private int xpBottlesPerBot = 64;
+    private int strengthPotionsPerBot = 8;
+    private int speedPotionsPerBot = 8;
+    private int fireResistancePotionsPerBot = 8;
     private int endStonesPerBot = 64;
     private int enderPearlsPerBot = 16;
     private int arrowsPerBot = 32;
@@ -403,6 +407,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             getConfig().set(base + ".golden-apples", data.goldenApples);
             getConfig().set(base + ".cobwebs", data.cobwebs);
             getConfig().set(base + ".xp-bottles", data.xpBottles);
+            getConfig().set(base + ".strength-potions", data.strengthPotions);
+            getConfig().set(base + ".speed-potions", data.speedPotions);
+            getConfig().set(base + ".fire-resistance-potions", data.fireResistancePotions);
             getConfig().set(base + ".end-stones", data.endStones);
             getConfig().set(base + ".ender-pearls", data.enderPearls);
             getConfig().set(base + ".arrows", data.arrows);
@@ -462,6 +469,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         sec.getInt("totems"), sec.getInt("spawn-order"));
                 data.freeMode = true;
                 data.state = BotBehaviorState.FREE;
+                data.strengthPotions = Math.max(0, sec.getInt("strength-potions", strengthPotionsPerBot));
+                data.speedPotions = Math.max(0, sec.getInt("speed-potions", speedPotionsPerBot));
+                data.fireResistancePotions = Math.max(0, sec.getInt("fire-resistance-potions", fireResistancePotionsPerBot));
                 data.waterBuckets = Math.max(0, Math.min(3, sec.getInt("water-buckets", 3)));
                 data.lavaBuckets = Math.max(0, Math.min(3, sec.getInt("lava-buckets", 3)));
                 for (String materialName : sec.getConfigurationSection("backpack") == null
@@ -539,6 +549,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!getConfig().isSet("bot-config.arrows-per-bot")) getConfig().set("bot-config.arrows-per-bot", 32);
         if (!getConfig().isSet("bot-config.wind-charges-per-bot")) getConfig().set("bot-config.wind-charges-per-bot", 32);
         if (!getConfig().isSet("bot-config.fireworks-per-bot")) getConfig().set("bot-config.fireworks-per-bot", 24);
+        if (!getConfig().isSet("bot-config.strength-potions-per-bot")) getConfig().set("bot-config.strength-potions-per-bot", 8);
+        if (!getConfig().isSet("bot-config.speed-potions-per-bot")) getConfig().set("bot-config.speed-potions-per-bot", 8);
+        if (!getConfig().isSet("bot-config.fire-resistance-potions-per-bot")) getConfig().set("bot-config.fire-resistance-potions-per-bot", 8);
         if (!getConfig().isSet("bot-config.totems-per-role-bot")) getConfig().set("bot-config.totems-per-role-bot", DEFAULT_ROLE_TOTEMS);
         if (!getConfig().isSet("ai-civilization.free-mode-default")) getConfig().set("ai-civilization.free-mode-default", false);
         if (!getConfig().isSet("ai-civilization.leader-chat-feed")) getConfig().set("ai-civilization.leader-chat-feed", true);
@@ -665,6 +678,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         goldenApplesPerBot = Math.max(0, Math.min(12, getConfig().getInt("bot-config.golden-apples-per-bot", 8)));
         cobwebsPerBot = Math.max(0, getConfig().getInt("bot-config.cobwebs-per-bot", 24));
         xpBottlesPerBot = Math.max(0, getConfig().getInt("bot-config.xp-bottles-per-bot", 64));
+        strengthPotionsPerBot = Math.max(0, getConfig().getInt("bot-config.strength-potions-per-bot", 8));
+        speedPotionsPerBot = Math.max(0, getConfig().getInt("bot-config.speed-potions-per-bot", 8));
+        fireResistancePotionsPerBot = Math.max(0, getConfig().getInt("bot-config.fire-resistance-potions-per-bot", 8));
         endStonesPerBot = Math.max(0, getConfig().getInt("bot-config.end-stones-per-bot", 64));
         enderPearlsPerBot = Math.max(0, getConfig().getInt("bot-config.ender-pearls-per-bot", 16));
         arrowsPerBot = Math.max(0, getConfig().getInt("bot-config.arrows-per-bot", 32));
@@ -792,6 +808,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         getConfig().set("bot-config.golden-apples-per-bot", goldenApplesPerBot);
         getConfig().set("bot-config.cobwebs-per-bot", cobwebsPerBot);
         getConfig().set("bot-config.xp-bottles-per-bot", xpBottlesPerBot);
+        getConfig().set("bot-config.strength-potions-per-bot", strengthPotionsPerBot);
+        getConfig().set("bot-config.speed-potions-per-bot", speedPotionsPerBot);
+        getConfig().set("bot-config.fire-resistance-potions-per-bot", fireResistancePotionsPerBot);
         getConfig().set("bot-config.end-stones-per-bot", endStonesPerBot);
         getConfig().set("bot-config.ender-pearls-per-bot", enderPearlsPerBot);
         getConfig().set("bot-config.arrows-per-bot", arrowsPerBot);
@@ -3565,7 +3584,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         try {
             AttributeInstance maxHp = bot.getAttribute(Attribute.MAX_HEALTH);
             if (maxHp != null) {
-                double baseHp = role == NullRole.SOLDIER ? BOT_NORMAL_HP : 14.0;
+                double baseHp = BOT_NORMAL_HP;
                 maxHp.setBaseValue(baseHp);
                 bot.setHealth(baseHp);
             }
@@ -3873,6 +3892,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (data.stayInBase) {
                 data.freeMode = true;
                 data.state = BotBehaviorState.FREE;
+                data.strengthPotions = Math.max(0, sec.getInt("strength-potions", strengthPotionsPerBot));
+                data.speedPotions = Math.max(0, sec.getInt("speed-potions", speedPotionsPerBot));
+                data.fireResistancePotions = Math.max(0, sec.getInt("fire-resistance-potions", fireResistancePotionsPerBot));
                 data.recordAction("Завершил строительные этапы; перешёл на ежедневный маршрут базы");
                 stepDailyBaseRoutine(bot, data, now);
             } else {
@@ -4009,6 +4031,70 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         bottle.setShooter(bot);
         bottle.setVelocity(new Vector(0, -0.25, 0));
         world.playSound(loc, Sound.ENTITY_EXPERIENCE_BOTTLE_THROW, 0.8f, 1.0f);
+    }
+
+    /**
+     * У зомби-ботов нет полноценного интерфейса питья зелий, поэтому эффект
+     * применяется как завершённое использование зелья, а запас уменьшается.
+     */
+    private void useCombatPotions(Zombie bot, NullBot data, long now) {
+        if (data.lastPotionUseMs > 0L && now - data.lastPotionUseMs < 1_500L) return;
+
+        boolean used = false;
+        if (data.strengthPotions > 0 && !bot.hasPotionEffect(PotionEffectType.STRENGTH)) {
+            bot.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 3_600, 1, false, true, true));
+            data.strengthPotions--;
+            used = true;
+        }
+        if (data.speedPotions > 0 && !bot.hasPotionEffect(PotionEffectType.SPEED)) {
+            bot.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 3_600, 1, false, true, true));
+            data.speedPotions--;
+            used = true;
+        }
+        if (data.fireResistancePotions > 0 && !bot.hasPotionEffect(PotionEffectType.FIRE_RESISTANCE)) {
+            bot.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 3_600, 0, false, true, true));
+            data.fireResistancePotions--;
+            used = true;
+        }
+        if (used) {
+            data.lastPotionUseMs = now;
+            bot.getWorld().playSound(bot.getLocation(), Sound.ENTITY_GENERIC_DRINK, 0.55f, 1.15f);
+            bot.getWorld().spawnParticle(Particle.SPELL_INSTANT, bot.getLocation().add(0, 1.0, 0),
+                    8, 0.25, 0.35, 0.25, 0.02);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onNullBotXpBottleHit(ProjectileHitEvent event) {
+        if (!(event.getEntity() instanceof ThrownExpBottle bottle)) return;
+        if (!(bottle.getShooter() instanceof Zombie bot)) return;
+        NullBot data = activeBots.get(bot.getUniqueId());
+        if (data == null || !bot.isValid() || bot.isDead()) return;
+
+        EntityEquipment equipment = bot.getEquipment();
+        if (equipment == null) return;
+        ItemStack[] armor = {equipment.getHelmet(), equipment.getChestplate(),
+                equipment.getLeggings(), equipment.getBoots()};
+        ItemStack mostDamaged = null;
+        int highestDamage = 0;
+        for (ItemStack piece : armor) {
+            if (piece == null || piece.getType().isAir() || piece.getType() == Material.ELYTRA) continue;
+            ItemMeta meta = piece.getItemMeta();
+            if (!(meta instanceof Damageable damageable)) continue;
+            int damage = damageable.getDamage();
+            if (damage > highestDamage) {
+                highestDamage = damage;
+                mostDamaged = piece;
+            }
+        }
+        if (mostDamaged == null) return;
+        ItemMeta meta = mostDamaged.getItemMeta();
+        if (!(meta instanceof Damageable damageable)) return;
+        damageable.setDamage(Math.max(0, damageable.getDamage() - 14));
+        mostDamaged.setItemMeta(meta);
+        bot.getWorld().playSound(bot.getLocation(), Sound.BLOCK_ANVIL_USE, 0.35f, 1.7f);
+        bot.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, bot.getLocation().add(0, 1.0, 0),
+                5, 0.25, 0.3, 0.25, 0.01);
     }
 
     /** Другие плагины (защита территорий и т.п.) могут отменить изменение блока ботом. */
@@ -4200,11 +4286,11 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         double dmg = fallbackDamage;
         if (weapon != null && !weapon.getType().isAir()) {
             String typeName = weapon.getType().name();
-            if (weapon.getType() == Material.MACE) dmg = 6.0;
-            else if (typeName.contains("NETHERITE")) dmg = 8.0;
-            else if (typeName.contains("DIAMOND")) dmg = 7.0;
-            else if (typeName.contains("IRON")) dmg = 6.0;
-            else if (weapon.getType() == Material.TRIDENT) dmg = 8.0;
+            if (weapon.getType() == Material.MACE) dmg = 10.0;
+            else if (typeName.contains("NETHERITE")) dmg = 10.0;
+            else if (typeName.contains("DIAMOND")) dmg = 9.0;
+            else if (typeName.contains("IRON")) dmg = 8.0;
+            else if (weapon.getType() == Material.TRIDENT) dmg = 9.0;
             int sharpness = weapon.getEnchantmentLevel(Enchantment.SHARPNESS);
             if (sharpness > 0) dmg += 0.5 * sharpness + 0.5;
             int impaling = weapon.getEnchantmentLevel(Enchantment.IMPALING);
@@ -4777,6 +4863,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int goldenApples;
         int cobwebs;
         int xpBottles;
+        int strengthPotions = strengthPotionsPerBot;
+        int speedPotions = speedPotionsPerBot;
+        int fireResistancePotions = fireResistancePotionsPerBot;
         int endStones;
         int enderPearls;
         int arrows;
@@ -4839,6 +4928,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         Location placedCobwebLoc;
 
         long lastXpBottleMs;
+        long lastPotionUseMs;
         long lastEndStoneMs;
         long lastPearlMs;
         long lastDigMs;
@@ -6199,6 +6289,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (hasLowDurabilityArmor(bot) && data.xpBottles > 0 && (now - data.lastXpBottleMs >= XP_BOTTLE_COOLDOWN_MS)) {
                 throwXpBottleUnderBot(bot, data, now);
             }
+            useCombatPotions(bot, data, now);
 
             if (data.diggingToBase) {
                 processDiggingToBase(bot, data, now);
@@ -8697,7 +8788,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     if (now - data.lastAttackMs >= 650L) {
                         data.lastAttackMs = now;
                         bot.swingMainHand();
-                        mob.damage(calculateWeaponDamage(data.getSwordItem(), 6.5), bot);
+                        mob.damage(calculateWeaponDamage(data.getSwordItem(), 9.5), bot);
                         task.completedCount++;
                     }
                     return !task.isComplete();
@@ -8901,7 +8992,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         void restoreNormalHealthIfNeeded(Zombie bot, NullBot data) {
             if (!data.hardcoreApplied) return;
             data.hardcoreApplied = false;
-            double normalHp = data.role == NullRole.SOLDIER ? BOT_NORMAL_HP : 14.0;
+            double normalHp = BOT_NORMAL_HP;
             AttributeInstance attr = bot.getAttribute(Attribute.MAX_HEALTH);
             if (attr != null) {
                 attr.setBaseValue(normalHp);
@@ -8997,7 +9088,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 if (now - data.lastAttackMs >= 650L) {
                     data.lastAttackMs = now;
                     bot.swingMainHand();
-                    double dmg = calculateWeaponDamage(data.getSwordItem(), 6.5);
+                    double dmg = calculateWeaponDamage(data.getSwordItem(), 9.5);
                     if (hardcoreMode.isActive()) dmg += 1.5;
                     target.damage(dmg, bot);
                 }
