@@ -3463,6 +3463,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                         totemsForBot,
                         existingCount + i
                 );
+                data.strengthPotions = strengthPotionsPerBot;
+                data.speedPotions = speedPotionsPerBot;
+                data.fireResistancePotions = fireResistancePotionsPerBot;
                 applyRoleKitToBot(bot, data);
                 seedStarterCivilizationResources(data);
                 activeBots.put(bot.getUniqueId(), data);
@@ -3892,9 +3895,6 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             if (data.stayInBase) {
                 data.freeMode = true;
                 data.state = BotBehaviorState.FREE;
-                data.strengthPotions = Math.max(0, sec.getInt("strength-potions", strengthPotionsPerBot));
-                data.speedPotions = Math.max(0, sec.getInt("speed-potions", speedPotionsPerBot));
-                data.fireResistancePotions = Math.max(0, sec.getInt("fire-resistance-potions", fireResistancePotionsPerBot));
                 data.recordAction("Завершил строительные этапы; перешёл на ежедневный маршрут базы");
                 stepDailyBaseRoutine(bot, data, now);
             } else {
@@ -4059,7 +4059,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (used) {
             data.lastPotionUseMs = now;
             bot.getWorld().playSound(bot.getLocation(), Sound.ENTITY_GENERIC_DRINK, 0.55f, 1.15f);
-            bot.getWorld().spawnParticle(Particle.SPELL_INSTANT, bot.getLocation().add(0, 1.0, 0),
+            bot.getWorld().spawnParticle(Particle.INSTANT_EFFECT, bot.getLocation().add(0, 1.0, 0),
                     8, 0.25, 0.35, 0.25, 0.02);
         }
     }
@@ -4863,9 +4863,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         int goldenApples;
         int cobwebs;
         int xpBottles;
-        int strengthPotions = strengthPotionsPerBot;
-        int speedPotions = speedPotionsPerBot;
-        int fireResistancePotions = fireResistancePotionsPerBot;
+        int strengthPotions;
+        int speedPotions;
+        int fireResistancePotions;
         int endStones;
         int enderPearls;
         int arrows;
