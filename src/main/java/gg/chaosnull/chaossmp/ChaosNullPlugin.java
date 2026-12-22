@@ -119,7 +119,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private static final int ABSOLUTE_MAX_BOTS = 10000;
     private static final int DEFAULT_MAX_TOTAL_BOTS = 10000;
     private static final long PATH_REFRESH_MS = 500L;
-    private static final double BOT_NORMAL_HP = 8.0;
+    private static final double BOT_NORMAL_HP = 20.0;
     private static final double BOT_MAX_HP = 20.0;
 
     private static final long APPLE_EAT_DURATION_MS = 1_500L;
@@ -1531,6 +1531,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 event.setCancelled(true);
             }
         }
+    }
+
+    // NULL-бойцы получают 75% сопротивления урону от взрывов независимо от брони.
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBotExplosionResistance(EntityDamageEvent event) {
+        if (event.getCause() != EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                && event.getCause() != EntityDamageEvent.DamageCause.ENTITY_EXPLOSION) return;
+        if (!activeBots.containsKey(event.getEntity().getUniqueId())) return;
+        event.setDamage(event.getDamage() * 0.25);
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -3595,7 +3604,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         }
         try {
             AttributeInstance speed = bot.getAttribute(Attribute.MOVEMENT_SPEED);
-            if (speed != null) speed.setBaseValue(0.33);
+            if (speed != null) speed.setBaseValue(0.36);
         } catch (Throwable ignored) {
         }
         // Убираем ванильное поведение зомби: ботом управляет только плагин
@@ -3709,12 +3718,32 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             placeTemporaryWater(bot, data, now, false);
         }
 
-        // Water clutch: ставим воду только при падении и непосредственно перед твёрдой поверхностью.
-        if (!bot.isOnGround() && bot.getVelocity().getY() < -0.48 && bot.getFallDistance() >= 2.0f
-                && data.waterBuckets > 0 && data.temporaryWaterBlock == null
+        // При падении с высоты более 7 блоков используем воду.
+        // При меньшем падении бросаем жемчуг вниз под себя, чтобы сократить урон.
+        if (!bot.isOnGround() && bot.getVelocity().getY() < -0.35
+                && data.temporaryWaterBlock == null
                 && now - data.lastWaterClutchMs >= 1_200L) {
-            placeTemporaryWater(bot, data, now, true);
+            if (bot.getFallDistance() >= 7.0f && data.waterBuckets > 0) {
+                placeTemporaryWater(bot, data, now, true);
+            } else if (bot.getFallDistance() >= 2.5f && bot.getFallDistance() < 7.0f
+                    && data.enderPearls > 0 && now - data.lastFallPearlMs >= 2_500L) {
+                throwFallPearl(bot, data, now);
+            }
         }
+    }
+
+    private void throwFallPearl(Zombie bot, NullBot data, long now) {
+        if (data.enderPearls <= 0) return;
+        data.enderPearls--;
+        data.lastFallPearlMs = now;
+        data.lastWaterClutchMs = now;
+        holdMaterialForAction(bot, data, Material.ENDER_PEARL, 500L, now);
+        Location eye = bot.getEyeLocation();
+        EnderPearl pearl = bot.getWorld().spawn(eye, EnderPearl.class);
+        pearl.setShooter(bot);
+        pearl.setVelocity(new Vector(0.0, -1.35, 0.0));
+        bot.getWorld().playSound(eye, Sound.ENTITY_ENDER_PEARL_THROW, 0.8f, 1.15f);
+        data.recordAction("Использовал жемчуг Эндера вниз при падении");
     }
 
     private void placeTemporaryWater(Zombie bot, NullBot data, long now, boolean clutch) {
@@ -4931,6 +4960,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         long lastPotionUseMs;
         long lastEndStoneMs;
         long lastPearlMs;
+        long lastFallPearlMs;
         long lastDigMs;
         long lastWorkStepMs;
         long cityBuildNotBeforeMs;
@@ -4943,6 +4973,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         UUID currentTargetId;
         long lastAttackMs;
+        int comboHitCount;
         BotBehaviorState state;
         Profession temporaryProfession;
         CivilTask activeCivilTask;
@@ -9071,8 +9102,15 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                     stopHorizontalVelocity(bot);
                     return;
                 }
-                double speed = hardcoreMode.isActive() ? 0.39 : 0.34;
-                moveBotToward(bot, targetLoc, speed);
+                double speed = hardcoreMode.isActive() ? 0.41 : 0.36;
+                // Распределяем бойцов вокруг цели: каждый выбирает свою сторону,
+                // чтобы отряд не собирался в одну точку.
+                int slot = Math.floorMod(data.spawnOrder, 6);
+                double angle = (Math.PI * 2.0 * slot / 6.0);
+                double radius = 1.8 + (slot % 3) * 0.45;
+                Location approach = targetLoc.clone().add(Math.cos(angle) * radius, 0,
+                        Math.sin(angle) * radius);
+                moveBotToward(bot, approach, speed);
 
                 double dy = targetLoc.getY() - botLoc.getY();
                 if (dy > 1.25 && bot.isOnGround() && data.endStones > 0 && (now - data.lastEndStoneMs >= END_STONE_COOLDOWN_MS)) {
@@ -9085,11 +9123,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
             } else {
                 stopHorizontalVelocity(bot);
-                if (now - data.lastAttackMs >= 650L) {
+                if (now - data.lastAttackMs >= 430L) {
                     data.lastAttackMs = now;
                     bot.swingMainHand();
-                    double dmg = calculateWeaponDamage(data.getSwordItem(), 9.5);
-                    if (hardcoreMode.isActive()) dmg += 1.5;
+                    double dmg = calculateWeaponDamage(data.getSwordItem(), 10.5);
+                    if (hardcoreMode.isActive()) dmg += 0.5;
+                    // Небольшая серия ударов: каждый третий удар усилен.
+                    data.comboHitCount++;
+                    if (data.comboHitCount % 3 == 0) dmg *= 1.35;
+                    // Критический удар при падении в воздухе.
+                    if (!bot.isOnGround() && bot.getVelocity().getY() < -0.08
+                            && bot.getFallDistance() > 0.0f) dmg *= 1.5;
                     target.damage(dmg, bot);
                 }
             }
