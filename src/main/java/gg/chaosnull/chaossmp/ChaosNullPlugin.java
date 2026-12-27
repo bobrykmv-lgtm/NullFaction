@@ -302,7 +302,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
     private boolean allowFireRaiding = true;
     private int protectedRadiusFromLeader = 6;
     private long hardcoreDurationMs = HARDCORE_DURATION_MS;
-    private double hardcoreHealth = BOT_MAX_HP;
+    private double hardcoreHealth = 24.0;
     private int hardcoreStrengthAmplifier = 1;
 
     private String leaderName = "";
@@ -561,8 +561,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (!getConfig().isSet("raiders.allow-fire")) getConfig().set("raiders.allow-fire", true);
         if (!getConfig().isSet("raiders.leader-safe-radius")) getConfig().set("raiders.leader-safe-radius", 6);
         if (!getConfig().isSet("hardcore-mode.duration-ms")) getConfig().set("hardcore-mode.duration-ms", HARDCORE_DURATION_MS);
-        if (!getConfig().isSet("hardcore-mode.health")) getConfig().set("hardcore-mode.health", BOT_MAX_HP);
-        if (!getConfig().isSet("hardcore-mode.strength-amplifier")) getConfig().set("hardcore-mode.strength-amplifier", 1);
+        if (!getConfig().isSet("hardcore-mode.health")) getConfig().set("hardcore-mode.health", 24.0);
+        if (!getConfig().isSet("hardcore-mode.strength-amplifier")) getConfig().set("hardcore-mode.strength-amplifier", 2);
         if (!getConfig().isSet("economy.starting-balance")) getConfig().set("economy.starting-balance", 0L);
         if (!getConfig().isSet("economy.rewards.task-complete")) getConfig().set("economy.rewards.task-complete", 5L);
         if (!getConfig().isSet("economy.rewards.bot-kill")) getConfig().set("economy.rewards.bot-kill", 2L);
@@ -746,8 +746,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         protectedRadiusFromLeader = Math.max(2, getConfig().getInt("raiders.leader-safe-radius", 6));
 
         hardcoreDurationMs = Math.max(15_000L, getConfig().getLong("hardcore-mode.duration-ms", HARDCORE_DURATION_MS));
-        hardcoreHealth = Math.max(10.0, Math.min(40.0, getConfig().getDouble("hardcore-mode.health", BOT_MAX_HP)));
-        hardcoreStrengthAmplifier = Math.max(0, Math.min(4, getConfig().getInt("hardcore-mode.strength-amplifier", 1)));
+        hardcoreHealth = Math.max(10.0, Math.min(40.0, getConfig().getDouble("hardcore-mode.health", 24.0)));
+        hardcoreStrengthAmplifier = Math.max(0, Math.min(4, getConfig().getInt("hardcore-mode.strength-amplifier", 2)));
 
         workWeb.loadWeightsFromConfig(getConfig().getConfigurationSection("work-web.professions"));
         rulesSystem.loadFromConfig(getConfig());
@@ -1487,7 +1487,9 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
         NullBot victimBot = activeBots.get(victim.getUniqueId());
         if (victimBot != null && !victimBot.isStopped() && attacker != null && canBotAttackEntity(attacker, victimBot.ownerId)) {
-            victimBot.lastMaceThreatMs = maceAttack ? System.currentTimeMillis() : victimBot.lastMaceThreatMs;
+            long combatNow = System.currentTimeMillis();
+            victimBot.lastDamageTakenMs = combatNow;
+            victimBot.lastMaceThreatMs = maceAttack ? combatNow : victimBot.lastMaceThreatMs;
             battlefieldMemory.recordAllyDanger(victim.getLocation(), System.currentTimeMillis());
             if (event.getFinalDamage() > 0.0
                     && rulesSystem.getBoolean("combat_assist_bots", true)) {
@@ -1505,6 +1507,45 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             return true;
         }
         return !attacker.isOnGround() && attacker.getFallDistance() > 1.5f && event.getFinalDamage() >= 9.0;
+    }
+
+    private LivingEntity findCounterattackTarget(Zombie bot, NullBot data) {
+        if (bot == null || data == null) return null;
+        Vector facing = bot.getLocation().getDirection().setY(0);
+        if (facing.lengthSquared() < 0.001) facing = new Vector(0, 0, 1);
+        facing.normalize();
+        LivingEntity best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (Entity entity : bot.getNearbyEntities(8.0, 4.0, 8.0)) {
+            if (!(entity instanceof LivingEntity candidate) || !canBotAttackEntity(candidate, data.ownerId)) continue;
+            Vector toward = candidate.getLocation().toVector().subtract(bot.getLocation().toVector()).setY(0);
+            double distance = toward.lengthSquared();
+            if (distance < 0.01 || distance > 64.0) continue;
+            double dot = facing.dot(toward.normalize());
+            if (dot < -0.20) continue;
+            double score = distance - Math.max(0.0, dot) * 2.0;
+            if (score < bestScore) { bestScore = score; best = candidate; }
+        }
+        return best;
+    }
+
+    private LivingEntity findFallingMaceThreat(Zombie bot, NullBot data) {
+        if (bot == null || data == null) return null;
+        LivingEntity best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (Entity entity : bot.getNearbyEntities(7.0, 9.0, 7.0)) {
+            if (!(entity instanceof LivingEntity candidate) || !canBotAttackEntity(candidate, data.ownerId)) continue;
+            if (candidate.isOnGround() || candidate.getVelocity().getY() >= -0.12) continue;
+            boolean mace = candidate.getEquipment() != null
+                    && candidate.getEquipment().getItemInMainHand().getType() == Material.MACE;
+            if (!mace || candidate.getLocation().getY() <= bot.getLocation().getY() + 0.8) continue;
+            Vector toBot = bot.getLocation().toVector().subtract(candidate.getLocation().toVector());
+            if (toBot.lengthSquared() > 64.0) continue;
+            double score = candidate.getLocation().distanceSquared(bot.getLocation())
+                    + Math.max(0.0, candidate.getLocation().getY() - bot.getLocation().getY()) * 0.5;
+            if (score < bestScore) { bestScore = score; best = candidate; }
+        }
+        return best;
     }
 
     private UUID resolveOwnerForAlly() {
@@ -1629,6 +1670,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         UUID botId = event.getEntity().getUniqueId();
         NullBot botData = activeBots.get(botId);
         if (botData != null && event.getEntity() instanceof Zombie botLiving) {
+            botData.lastDamageTakenMs = System.currentTimeMillis();
             botData.recordAction("Получен урон (" + String.format(Locale.ROOT, "%.1f", event.getFinalDamage()) + ")");
             if (event instanceof EntityDamageByEntityEvent byEntity) {
                 LivingEntity atk = extractAttackerLiving(byEntity.getDamager());
@@ -1668,7 +1710,170 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
             Bukkit.getScheduler().runTask(this, () -> nullCitySystem.start(speaker));
             return;
         }
-        Bukkit.getScheduler().runTask(this, () -> leaderCommandProcessor.processLeaderChat(speaker, message));
+        Bukkit.getScheduler().runTask(this, () -> {
+            String commandText = message.toLowerCase(Locale.ROOT).replace('ё', 'е').trim();
+            if (commandText.contains("сделайте стену из щитов") || commandText.contains("стену из щитов")) {
+                startTacticalFormation(speaker, TacticalFormationMode.SHIELD_WALL);
+                return;
+            }
+            if (commandText.contains("постройтесь черепахой") || commandText.contains("стройтесь черепахой")
+                    || commandText.contains("черепаший строй")) {
+                startTacticalFormation(speaker, TacticalFormationMode.TURTLE);
+                return;
+            }
+            if (commandText.equals("нулл перестаньте") || commandText.equals("нулл в строй")
+                    || commandText.contains("нулл перестаньте") || commandText.contains("нулл в строй")) {
+                stopTacticalFormation(speaker);
+                return;
+            }
+            leaderCommandProcessor.processLeaderChat(speaker, message);
+        });
+    }
+
+    private void startTacticalFormation(Player leader, TacticalFormationMode mode) {
+        if (leader == null || !leader.isOnline()) return;
+        List<NullBot> squad = getBotsByOwner(leader.getUniqueId()).stream()
+                .filter(b -> !b.isStopped())
+                .sorted(Comparator.comparingInt(b -> b.spawnOrder))
+                .toList();
+        if (squad.isEmpty()) {
+            sendBotDirect(leader, "<red>Нет доступных Нуллов для построения.");
+            return;
+        }
+
+        Location origin = leader.getLocation().clone();
+        Vector forward = leader.getLocation().getDirection().setY(0);
+        if (forward.lengthSquared() < 0.001) forward = new Vector(0, 0, 1);
+        forward.normalize();
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        int count = squad.size();
+        int columns = Math.max(1, (int) Math.ceil(Math.sqrt(count)));
+        int rows = (int) Math.ceil(count / (double) columns);
+        double spacing = 1.55;
+
+        for (int i = 0; i < count; i++) {
+            NullBot data = squad.get(i);
+            Entity raw = Bukkit.getEntity(data.botId);
+            if (!(raw instanceof Zombie bot) || !bot.isValid() || bot.isDead()) continue;
+
+            Location slot;
+            float yaw;
+            float pitch = 0.0f;
+            if (mode == TacticalFormationMode.SHIELD_WALL) {
+                double offset = (i - (count - 1) / 2.0) * spacing;
+                slot = origin.clone().add(forward.clone().multiply(2.6)).add(right.clone().multiply(offset));
+                yaw = origin.getYaw();
+            } else {
+                int row = i / columns;
+                int col = i % columns;
+                double x = (col - (columns - 1) / 2.0) * spacing;
+                double z = (row - (rows - 1) / 2.0) * spacing;
+                slot = origin.clone().add(right.clone().multiply(x)).subtract(forward.clone().multiply(z));
+                boolean front = row == 0;
+                boolean back = row == rows - 1;
+                boolean left = col == 0;
+                boolean rightEdge = col == columns - 1;
+                if (front) yaw = origin.getYaw();
+                else if (back) yaw = origin.getYaw() + 180.0f;
+                else if (left) yaw = origin.getYaw() - 90.0f;
+                else if (rightEdge) yaw = origin.getYaw() + 90.0f;
+                else { yaw = origin.getYaw(); pitch = -85.0f; }
+            }
+            slot.setY(origin.getY());
+            data.tacticalFormation = mode;
+            data.tacticalPosition = slot.clone();
+            data.tacticalYaw = yaw;
+            data.tacticalPitch = pitch;
+            data.tacticalLastPathMs = 0L;
+            data.tacticalLastProgressMs = System.currentTimeMillis();
+            data.tacticalLastLocation = bot.getLocation().clone();
+            data.currentTargetId = null;
+            data.retreatActive = false;
+            data.chargingBow = false;
+            cancelAppleEating(bot, data);
+            releaseHeldActionItem(bot, data);
+            data.state = BotBehaviorState.MANUAL_STOP;
+            bot.setTarget(null);
+            bot.setAI(true);
+        }
+        String label = mode == TacticalFormationMode.SHIELD_WALL ? "стену из щитов" : "черепаший строй";
+        sendBotDirect(leader, "<green>Нуллы получили приказ: <white>" + label + "<green>. Для отмены: <white>Нулл перестаньте<green>.");
+    }
+
+    private void stopTacticalFormation(Player leader) {
+        if (leader == null) return;
+        int resumed = 0;
+        for (NullBot data : getBotsByOwner(leader.getUniqueId())) {
+            if (data.tacticalFormation == TacticalFormationMode.NONE) continue;
+            Entity raw = Bukkit.getEntity(data.botId);
+            data.tacticalFormation = TacticalFormationMode.NONE;
+            data.tacticalPosition = null;
+            data.tacticalLastLocation = null;
+            data.tacticalLastPathMs = 0L;
+            data.currentTargetId = null;
+            if (raw instanceof Zombie bot && bot.isValid() && !bot.isDead()) {
+                bot.setAI(true);
+                bot.getPathfinder().stopPathfinding();
+                bot.clearActiveItem();
+                data.state = data.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+            }
+            resumed++;
+        }
+        sendBotDirect(leader, resumed > 0
+                ? "<green>Специальный строй отменён. Нуллы возвращаются к обычному поведению."
+                : "<yellow>Сейчас специальный строй не активен.");
+    }
+
+    private boolean tickTacticalFormation(Zombie bot, NullBot data, long now) {
+        if (data.tacticalFormation == TacticalFormationMode.NONE || data.tacticalPosition == null) return false;
+        if (data.tacticalPosition.getWorld() == null || !data.tacticalPosition.getWorld().equals(bot.getWorld())) {
+            // Не телепортируем бота между мирами и не сбрасываем приказ: повторно
+            // попробуем построиться, когда лидер/бот окажутся в одном мире.
+            return true;
+        }
+        bot.setTarget(null);
+        data.currentTargetId = null;
+        data.retreatActive = false;
+        Location here = bot.getLocation();
+        double distance = here.distanceSquared(data.tacticalPosition);
+        if (distance > 1.7 * 1.7) {
+            bot.setAI(true);
+            if (now - data.tacticalLastPathMs >= 1200L) {
+                data.tacticalLastPathMs = now;
+                bot.getPathfinder().moveTo(data.tacticalPosition, 1.05);
+            }
+            if (data.tacticalLastLocation == null || here.distanceSquared(data.tacticalLastLocation) > 0.20) {
+                data.tacticalLastLocation = here.clone();
+                data.tacticalLastProgressMs = now;
+            } else if (now - data.tacticalLastProgressMs > 12000L && now - data.lastEmergencyRecoveryMs > 8000L) {
+                // Локальное аварийное восстановление: приказ и позиция сохраняются.
+                data.lastEmergencyRecoveryMs = now;
+                bot.getPathfinder().stopPathfinding();
+                data.tacticalLastPathMs = 0L;
+                data.tacticalLastProgressMs = now;
+                bot.setAI(true);
+            }
+        } else {
+            bot.setAI(false);
+            bot.getPathfinder().stopPathfinding();
+            haltBot(bot);
+            bot.setRotation(data.tacticalYaw, data.tacticalPitch);
+            if (bot.getEquipment() != null) {
+                ItemStack offhand = bot.getEquipment().getItemInOffHand();
+                if (offhand == null || offhand.getType() != Material.SHIELD) {
+                    ItemStack configured = cloneShieldOrNull(savedBotShield);
+                    if (configured == null) configured = new ItemStack(Material.SHIELD, 1);
+                    bot.getEquipment().setItemInOffHand(configured);
+                }
+            }
+            // Paper API: начинаем реальное использование щита из второй руки.
+            // Урон от удара мейсера всё равно может обходить обычное блокирование.
+            if (!bot.hasActiveItem() && bot.getEquipment() != null
+                    && bot.getEquipment().getItemInOffHand().getType() == Material.SHIELD) {
+                bot.startUsingItem(EquipmentSlot.OFF_HAND);
+            }
+        }
+        return true;
     }
 
     private Integer extractRequestedRows(String clause) {
@@ -3851,6 +4056,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 }
 
                 Player owner = Bukkit.getPlayer(data.ownerId);
+                if (tickTacticalFormation(bot, data, now)) continue;
                 if (nullCitySystem.tickBot(bot, data, now)) continue;
                 if (villageLifeSystem.tickBot(bot, data, now)) continue;
                 nullBotBrain.tickBot(bot, owner, data, now);
@@ -4562,6 +4768,7 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         if (candidates.isEmpty()) return;
 
         for (NullBot botData : candidates) {
+            if (botData.tacticalFormation != TacticalFormationMode.NONE) continue;
             boolean isNewTarget = !target.getUniqueId().equals(botData.currentTargetId);
             botData.currentTargetId = target.getUniqueId();
             if (isNewTarget) {
@@ -4775,6 +4982,8 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
 
     private enum BotBehaviorState { FOLLOW, WATCH_STOP, MANUAL_STOP, COMBAT, DIGGING, FREE, RETREAT, RECON }
 
+    private enum TacticalFormationMode { NONE, SHIELD_WALL, TURTLE }
+
     private enum FlightMode { NORMAL, CHASE, FORMATION }
 
     private enum Profession {
@@ -4982,6 +5191,17 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         long wanderDeadlineMs;
         String lastBattleMemory = "Последняя стычка прошла в напряжении";
         boolean hardcoreApplied;
+        TacticalFormationMode tacticalFormation = TacticalFormationMode.NONE;
+        Location tacticalPosition;
+        float tacticalYaw;
+        float tacticalPitch;
+        long tacticalLastPathMs;
+        long tacticalLastProgressMs;
+        Location tacticalLastLocation;
+        long lastEmergencyRecoveryMs;
+        long lastDamageTakenMs;
+        Location emergencyWatchLocation;
+        long emergencyWatchSinceMs;
 
         NullBot(UUID botId, UUID ownerId, String personaName, NullRole role, Profession primaryProfession,
                 boolean freeMode, int goldenApples, int cobwebs, int xpBottles, int endStones,
@@ -6286,7 +6506,45 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
         final CombatDiscipline combatDiscipline = new CombatDiscipline(enderPearlDecisionEngine, combatMovementPlanner);
         final RetreatCommandProcessor retreatCommandProcessor = new RetreatCommandProcessor();
 
+        private void emergencyCombatRecovery(Zombie bot, NullBot data, long now) {
+            if (data.tacticalFormation != TacticalFormationMode.NONE || data.isStopped()
+                    || data.state != BotBehaviorState.COMBAT || data.currentTargetId == null) {
+                data.emergencyWatchLocation = bot.getLocation().clone();
+                data.emergencyWatchSinceMs = now;
+                return;
+            }
+            Location current = bot.getLocation();
+            if (data.emergencyWatchLocation == null
+                    || !data.emergencyWatchLocation.getWorld().equals(current.getWorld())
+                    || data.emergencyWatchLocation.distanceSquared(current) > 0.36) {
+                data.emergencyWatchLocation = current.clone();
+                data.emergencyWatchSinceMs = now;
+                return;
+            }
+            if (data.emergencyWatchSinceMs == 0L) data.emergencyWatchSinceMs = now;
+            if (now - data.emergencyWatchSinceMs < 6500L || now - data.lastEmergencyRecoveryMs < 8000L) return;
+            Entity targetEntity = Bukkit.getEntity(data.currentTargetId);
+            if (!(targetEntity instanceof LivingEntity target) || !canBotAttackEntity(target, data.ownerId)) {
+                data.currentTargetId = null;
+                data.state = data.freeMode ? BotBehaviorState.FREE : BotBehaviorState.FOLLOW;
+                data.emergencyWatchSinceMs = now;
+                return;
+            }
+            // Снимаем только зависший путь/локальную AI-активацию. Цель, экипировка,
+            // здоровье, приказ лидера и прочие состояния не сбрасываются.
+            bot.getPathfinder().stopPathfinding();
+            bot.setAI(true);
+            bot.setTarget(null);
+            data.targetAcquiredAtMs = Math.min(data.targetAcquiredAtMs, now - data.reactionDelayMs);
+            data.lastAttackMs = 0L;
+            data.lastPathMs = 0L;
+            data.lastEmergencyRecoveryMs = now;
+            data.emergencyWatchSinceMs = now;
+            data.recordAction("Аварийное восстановление боевого AI без сброса приказа");
+        }
+
         void tickBot(Zombie bot, Player owner, NullBot data, long now) {
+            emergencyCombatRecovery(bot, data, now);
             if (data.chargingBow) {
                 if (stepBowChargeAndShoot(bot, data, now)) {
                     return;
@@ -6327,13 +6585,38 @@ public final class ChaosNullPlugin extends JavaPlugin implements CommandExecutor
                 return;
             }
 
+            // В режиме боевой готовности заранее замечаем падающего сверху противника
+            // с мейсером. Это лишь ранняя реакция/выбор цели, а не гарантия блокировки удара.
+            LivingEntity fallingMaceThreat = findFallingMaceThreat(bot, data);
+            if (fallingMaceThreat != null && data.tacticalFormation == TacticalFormationMode.NONE) {
+                data.lastMaceThreatMs = now;
+                if (data.currentTargetId == null) {
+                    data.currentTargetId = fallingMaceThreat.getUniqueId();
+                    data.targetAcquiredAtMs = now;
+                    data.reactionDelayMs = hardcoreMode.isActive() ? 80L : 140L;
+                    data.state = BotBehaviorState.COMBAT;
+                    data.recordAction("Обнаружена угроза мейсера сверху");
+                }
+            }
+
             LivingEntity target = resolveValidTarget(bot, data);
+            if (target == null && data.lastDamageTakenMs > 0L && now - data.lastDamageTakenMs <= 4500L
+                    && data.tacticalFormation == TacticalFormationMode.NONE) {
+                target = findCounterattackTarget(bot, data);
+                if (target != null) {
+                    data.currentTargetId = target.getUniqueId();
+                    data.targetAcquiredAtMs = now;
+                    data.reactionDelayMs = hardcoreMode.isActive() ? 80L : 120L;
+                    data.state = BotBehaviorState.COMBAT;
+                    data.recordAction("Контратака: обнаружен противник впереди или сбоку");
+                }
+            }
             if (target == null && (hardcoreMode.isActive() || rulesSystem.getBoolean("combat_auto_target", false))) {
                 target = fighterAI.findHostileTarget(bot, data);
                 if (target != null) {
                     data.targetAcquiredAtMs = now;
-                    long baseDelay = rulesSystem.getLong("reaction_delay", 350L);
-                    long randDelay = rulesSystem.getLong("reaction_randomness", 150L);
+                    long baseDelay = hardcoreMode.isActive() ? 90L : rulesSystem.getLong("reaction_delay", 350L);
+                    long randDelay = hardcoreMode.isActive() ? 35L : rulesSystem.getLong("reaction_randomness", 150L);
                     data.reactionDelayMs = Math.max(50L, baseDelay + (randDelay > 0 ? ThreadLocalRandom.current().nextLong(0, randDelay + 1L) : 0L));
                 }
             }
